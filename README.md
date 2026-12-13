@@ -122,3 +122,20 @@ Ein Apple-Developer-Account ist **nicht** nötig.
 - "Neuer Kunde" löscht sofort ohne Rückfrage.
 - Die Kamera-Funktion ist auf dem iPad noch nicht getestet (Ausrichtung des Kamerabilds, Frontkamera, Berechtigungsdialog).
 - Es gibt keine Datenhaltung: Die Liste ist nach dem Beenden der App weg (gewollt).
+
+## Falls Swift Playgrounds beim Öffnen/Starten einen Fehler meldet
+
+Version 0.1 hatte in `Package.swift` die Argumente von `.iOSApplication(...)` in der falschen
+Reihenfolge ("Incorrect argument labels in call"). Die Reihenfolge ist jetzt wie in den
+Playgrounds-Vorlagen: `name, targets, bundleIdentifier, teamIdentifier, displayVersion,
+bundleVersion, appIcon, accentColor, supportedDeviceFamilies, supportedInterfaceOrientations,
+capabilities`, mit `teamIdentifier: ""`.
+
+Zum Eingrenzen gibt es `KaufladenKasse-ohne-Kamera.zip`: gleiche App ohne Kamera-Scan und ohne
+Kamera-Berechtigung (Bluetooth-Scanner und Kacheln funktionieren).
+
+**Notlösung, falls das Projekt gar nicht startet:**
+1. In Swift Playgrounds **App** (neue, leere App) anlegen.
+2. Die vorhandene `ContentView.swift` und die `...App.swift` löschen, dann alle `.swift`-Dateien aus `KaufladenKasse.swiftpm` hineinkopieren (Dateien-App oder Einfügen): `KaufladenKasseApp.swift`, `ContentView.swift`, `Components.swift`, `CheckoutStore.swift`, `ScannerCapture.swift`, `Product.swift` und (mit Kamera) `CameraScanner.swift`. `Package.swift` wird **nicht** kopiert.
+3. Für die Kamera in der neuen App unter den App-Einstellungen → Fähigkeiten **Kamera** hinzufügen und einen Begründungstext eintragen.
+

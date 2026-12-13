@@ -13,13 +13,11 @@ let package = Package(
             name: "KaufladenKasse",
             targets: ["AppModule"],
             bundleIdentifier: "de.dennis.kaufladenkasse",
+            teamIdentifier: "",
             displayVersion: "0.1",
             bundleVersion: "1",
             appIcon: .placeholder(icon: .heart),
             accentColor: .presetColor(.orange),
-            capabilities: [
-                .camera(purposeString: "Die Kamera wird zum Scannen der Barcodes an der Kasse benutzt.")
-            ],
             supportedDeviceFamilies: [
                 .pad,
                 .phone
@@ -29,6 +27,9 @@ let package = Package(
                 .landscapeRight,
                 .landscapeLeft,
                 .portraitUpsideDown(.when(deviceFamilies: [.pad]))
+            ],
+            capabilities: [
+                .camera(purposeString: "Die Kamera wird zum Scannen der Barcodes an der Kasse benutzt.")
             ]
         )
     ],
