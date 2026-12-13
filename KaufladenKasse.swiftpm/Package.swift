@@ -29,7 +29,8 @@ let package = Package(
                 .portraitUpsideDown(.when(deviceFamilies: [.pad]))
             ],
             capabilities: [
-                .camera(purposeString: "Die Kamera wird zum Scannen der Barcodes an der Kasse benutzt.")
+                .camera(purposeString: "Die Kamera wird zum Scannen der Barcodes an der Kasse benutzt."),
+                .microphone(purposeString: "Das Mikrofon wird für die Durchsage an der Kasse benutzt.")
             ]
         )
     ],

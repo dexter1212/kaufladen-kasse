@@ -119,6 +119,7 @@ struct CartRowView: View {
 
 struct CartListView: View {
     @ObservedObject var store: CheckoutStore
+    @ObservedObject var announcer: PAAnnouncer
 
     var body: some View {
         ZStack {
@@ -151,6 +152,11 @@ struct CartListView: View {
                 }
             }
         }
+        .overlay(alignment: .bottomTrailing) {
+            // Nur für Erwachsene: Durchsage live oder nach dem Loslassen
+            AnnounceModeToggle(announcer: announcer)
+                .padding(10)
+        }
         .overlay(alignment: .bottomLeading) {
             if !store.lastCode.isEmpty {
                 // Kleine Hilfe für Erwachsene: zuletzt empfangener Scanner-Code.
@@ -182,12 +188,12 @@ struct NewCustomerButton: View {
                         )
                     )
                 Text("👋")
-                    .font(.system(size: 76))
+                    .font(.system(size: 62))
                 Text("✨")
-                    .font(.system(size: 30))
-                    .offset(x: 34, y: -34)
+                    .font(.system(size: 26))
+                    .offset(x: 28, y: -28)
             }
-            .frame(width: 112, height: 112)
+            .frame(width: 92, height: 92)
             .overlay(
                 RoundedRectangle(cornerRadius: 30, style: .continuous)
                     .strokeBorder(Color.white, lineWidth: 4)
@@ -233,9 +239,9 @@ struct CameraButton: View {
                         )
                     )
                 Text("📷")
-                    .font(.system(size: 64))
+                    .font(.system(size: 54))
             }
-            .frame(width: 112, height: 112)
+            .frame(width: 92, height: 92)
             .overlay(
                 RoundedRectangle(cornerRadius: 30, style: .continuous)
                     .strokeBorder(Color.white, lineWidth: 4)
@@ -249,12 +255,14 @@ struct CameraButton: View {
 
 struct TotalBarView: View {
     @ObservedObject var store: CheckoutStore
+    @ObservedObject var announcer: PAAnnouncer
     @Binding var showCamera: Bool
 
     var body: some View {
-        HStack(spacing: 16) {
+        HStack(spacing: 12) {
             NewCustomerButton(store: store)
             CameraButton(showCamera: $showCamera)
+            AnnounceButton(announcer: announcer, chimes: store.soundOn)
             SoundToggleButton(store: store)
             Spacer(minLength: 0)
             Text(Money.format(store.total))

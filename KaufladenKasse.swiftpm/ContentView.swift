@@ -4,6 +4,9 @@ import UIKit
 struct ContentView: View {
     @StateObject private var store = CheckoutStore()
     @State private var showCamera = false
+    // @State statt @StateObject: ContentView muss nicht bei jedem Pegel neu zeichnen.
+    @State private var announcer = PAAnnouncer()
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         GeometryReader { geo in
@@ -18,6 +21,7 @@ struct ContentView: View {
                     }
                 }
                 FeedbackOverlay(store: store)
+                MicDeniedOverlay(announcer: announcer)
             }
         }
         .background(
@@ -31,6 +35,16 @@ struct ContentView: View {
         .fullScreenCover(isPresented: $showCamera) {
             CameraScanView(store: store)
         }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active {
+                announcer.end()
+            }
+        }
+        .onChange(of: showCamera) { _, isOpen in
+            if isOpen {
+                announcer.end()
+            }
+        }
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
         .preferredColorScheme(.light)
@@ -43,8 +57,8 @@ struct ContentView: View {
     private func landscapeLayout(width: CGFloat) -> some View {
         HStack(spacing: 16) {
             VStack(spacing: 12) {
-                CartListView(store: store)
-                TotalBarView(store: store, showCamera: $showCamera)
+                CartListView(store: store, announcer: announcer)
+                TotalBarView(store: store, announcer: announcer, showCamera: $showCamera)
             }
             .frame(maxWidth: .infinity)
 
@@ -58,8 +72,8 @@ struct ContentView: View {
         VStack(spacing: 12) {
             ProductGridView(store: store)
                 .frame(height: height * 0.34)
-            CartListView(store: store)
-            TotalBarView(store: store, showCamera: $showCamera)
+            CartListView(store: store, announcer: announcer)
+            TotalBarView(store: store, announcer: announcer, showCamera: $showCamera)
         }
         .padding(16)
     }

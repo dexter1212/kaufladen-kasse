@@ -9,6 +9,7 @@ kaum Text. Die Preise (1–9 €) helfen beim Zahlenlernen.
 ## Was die App kann
 
 - Ein **Bluetooth-1D-Barcode-Scanner** (Tastatur-/HID-Modus) liest die Etiketten der Spielzeug-Artikel.
+- **Durchsage:** Der Knopf **📢** gedrückt halten und sprechen, die Stimme kommt verfremdet wie im Supermarkt aus dem iPad.
 - **Scannen mit der iPad-Kamera:** Der große Knopf **📷** (ohne Text, für VoiceOver "Mit Kamera scannen") öffnet eine große Scan-Ansicht. Das klappt auch ohne Bluetooth-Scanner.
 - Jeder gescannte Artikel erscheint in einer großen **Liste**: Grafik, Anzahl ("2 ×"), Einzelpreis und Zeilensumme. Wird derselbe Artikel nochmal gescannt, erhöht sich die Anzahl.
 - Unten steht die **Summe** in riesigen Ziffern ("12 €").
@@ -31,6 +32,7 @@ KaufladenKasse.swiftpm/      Swift-Playgrounds-App (Ordner mit Endung .swiftpm)
   CheckoutStore.swift        Zustand: Liste, Summe, Töne, "Neuer Kunde"
   ScannerCapture.swift       Scanner-Eingabe (UIKit, unsichtbar)
   CameraScanner.swift        Kamera-Scan (AVFoundation) und Scan-Ansicht
+  Durchsage.swift            Supermarkt-Durchsage (Mikrofon, Effekte, Gong)
   Product.swift              Artikel + Demo-Sortiment (Name, Barcode, Preis, Grafik)
 etiketten/
   demo-etiketten.pdf         Druckvorlage: 12 Barcode-Etiketten (A4, 3 × 4)
@@ -67,6 +69,43 @@ anpassen oder ohne Emoji drucken).
 - **Unbekannter Code:** zeigt das gewohnte wackelnde **❓**.
 - **Kamerazugriff:** Beim ersten Öffnen fragt das iPad nach der Kamera. Die Begründung steht in Package.swift (capabilities mit .camera(purposeString: …)). Wird der Zugriff abgelehnt, zeigt die Scan-Ansicht groß 📷🚫 und stürzt nicht ab. Erlauben lässt sich die Kamera unter **Einstellungen → (App-Name) → Kamera**. In Swift Playgrounds kann die App unter dem Namen von Playgrounds erscheinen.
 - **Bluetooth-Scanner und Kamera gleichzeitig:** Solange die Scan-Ansicht offen ist, pausiert die unsichtbare Scanner-Eingabe. Sie gibt den Tastatur-Fokus ab und holt ihn sich nicht per Timer zurück. Nach dem Schließen übernimmt sie ihn wieder.
+
+## Durchsage 📢
+
+Der große Knopf **📢** (neben 👋 und 📷, VoiceOver: "Durchsage") ist eine Supermarkt-Durchsage:
+**Halten und sprechen, loslassen zum Beenden.**
+
+- Beim Drücken ertönt ein kurzer Dreiklang-Gong ("Ding-Dong-Dang", direkt in der App aus Sinustönen erzeugt, keine Audiodateien). Danach geht das Mikrofon auf. Beim Loslassen kommt ein kurzer Abschluss-Gong.
+- Solange gehalten wird, pulsiert und leuchtet der Knopf, ein weißer Ring wächst mit der Lautstärke der Stimme.
+- Klang: Telefon-/Lautsprecher-Bandbreite (ca. 400–3500 Hz mit leichter Anhebung der Mitten), moderate Verzerrung ("Funkmast"-Preset) und Hall (große Halle).
+- Der **🔊/🔇-Schalter** schaltet nur die Gongs und Piepser stumm. Die Stimme selbst bleibt hörbar, sonst wäre der Knopf sinnlos.
+- Beim ersten Drücken fragt das iPad nach dem **Mikrofon**. Danach den Knopf noch einmal drücken. Bei abgelehntem Zugriff erscheint kurz 🎤🚫, es passiert nichts weiter. Die Begründung steht in `Package.swift` (`.microphone(purposeString: …)`). Erlauben lässt sich das Mikrofon in den iPad-Einstellungen unter dem Namen der App.
+- Eine Durchsage ist auf 30 Sekunden begrenzt und endet auch, wenn die App in den Hintergrund geht oder die Kamera-Ansicht geöffnet wird.
+
+### Rückkopplung (Pfeifen) vermeiden
+
+Mikrofon und Lautsprecher sind beim iPad nur wenige Zentimeter voneinander entfernt. Wenn die verfremdete Stimme live
+ausgegeben wird, kann sie sich aufschaukeln und pfeifen. Gegenmaßnahmen im Modus **Live**:
+
+1. **Sprachverarbeitung des iPads** (`setVoiceProcessingEnabled`) mit eingebauter Echounterdrückung. Das ist der wichtigste Schutz. Sie rechnet die eigene Ausgabe aus dem Mikrofonsignal heraus. Nachteil: Die Sprachverarbeitung filtert zusätzlich Rauschen und regelt die Lautstärke automatisch, die Stimme klingt dadurch etwas "telefoniger", was zum Effekt passt.
+2. **Rauschsperre:** Das Mikrofon wird nur durchgelassen, solange gesprochen wird.
+3. **Vorsichtige Lautstärke** der Effekt-Kette (80 %). Hauptlautstärke des iPads moderat einstellen.
+4. Kein Echo-/Delay-Effekt in der Kette, nur Hall (Delay würde die Rückkopplung verstärken).
+5. Der Gong läuft vor dem Mikrofon-Start, damit er nicht selbst eingefangen wird.
+
+Wenn es trotzdem pfeift oder die Stimme zu leise ist: Lautstärke am iPad etwas verringern und etwas weiter weg vom Gerät sprechen.
+Alternativ gibt es einen **zweiten Modus ohne Rückkopplungsrisiko**.
+
+### Modus umschalten (für Erwachsene)
+
+Unten rechts in der Liste steht ein kleiner Schalter: **🎙 Live** (sofort hörbar) oder **🎙 ⏪** (aufnehmen, solange der Knopf gehalten wird,
+und die verfremdete Aufnahme **nach dem Loslassen** abspielen; bis 30 s). Der zweite Modus kann nicht pfeifen. Die Einstellung wird gespeichert.
+Klappt die Sprachverarbeitung auf dem Gerät nicht, nutzt die App automatisch den Modus "nach dem Loslassen".
+
+### Audio-Sitzung
+
+Beim Drücken wird die Audio-Sitzung auf "Wiedergabe und Aufnahme" mit Lautsprecher-Ausgabe umgestellt (Bluetooth-A2DP erlaubt) und nach der Durchsage
+wieder freigegeben und auf "Umgebung" zurückgesetzt. Kamera-Scan, Piepser und der unsichtbare Bluetooth-Scanner sind davon nicht betroffen.
 
 ## Scanner einrichten (HID-Modus)
 
@@ -120,6 +159,7 @@ Ein Apple-Developer-Account ist **nicht** nötig.
 - Der Code wurde ohne Xcode/iPad geschrieben und nur sorgfältig geprüft, nicht kompiliert. Falls Playgrounds einen Fehler meldet, bitte die Meldung schicken.
 - Die System-Sounds (`AudioServicesPlaySystemSound`) sind kurz und folgen dem Stumm-Schalter des iPads.
 - "Neuer Kunde" löscht sofort ohne Rückfrage.
+- Die Durchsage ist noch nicht auf dem iPad getestet (Rückkopplung, Lautstärke, Latenz, Klang). Bei Problemen den Modus 🎙 ⏪ benutzen.
 - Die Kamera-Funktion ist auf dem iPad noch nicht getestet (Ausrichtung des Kamerabilds, Frontkamera, Berechtigungsdialog).
 - Es gibt keine Datenhaltung: Die Liste ist nach dem Beenden der App weg (gewollt).
 
