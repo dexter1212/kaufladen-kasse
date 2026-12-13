@@ -216,12 +216,45 @@ struct SoundToggleButton: View {
     }
 }
 
+struct CameraButton: View {
+    @Binding var showCamera: Bool
+
+    var body: some View {
+        Button {
+            showCamera = true
+        } label: {
+            ZStack {
+                RoundedRectangle(cornerRadius: 30, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [Color.toyBlue, Color.toyPurple],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                Text("📷")
+                    .font(.system(size: 64))
+            }
+            .frame(width: 112, height: 112)
+            .overlay(
+                RoundedRectangle(cornerRadius: 30, style: .continuous)
+                    .strokeBorder(Color.white, lineWidth: 4)
+            )
+            .shadow(color: Color.black.opacity(0.2), radius: 4, x: 0, y: 3)
+        }
+        .buttonStyle(BounceButtonStyle())
+        .accessibilityLabel("Mit Kamera scannen")
+    }
+}
+
 struct TotalBarView: View {
     @ObservedObject var store: CheckoutStore
+    @Binding var showCamera: Bool
 
     var body: some View {
         HStack(spacing: 16) {
             NewCustomerButton(store: store)
+            CameraButton(showCamera: $showCamera)
             SoundToggleButton(store: store)
             Spacer(minLength: 0)
             Text(Money.format(store.total))

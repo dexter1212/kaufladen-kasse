@@ -17,6 +17,9 @@ let package = Package(
             bundleVersion: "1",
             appIcon: .placeholder(icon: .heart),
             accentColor: .presetColor(.orange),
+            capabilities: [
+                .camera(purposeString: "Die Kamera wird zum Scannen der Barcodes an der Kasse benutzt.")
+            ],
             supportedDeviceFamilies: [
                 .pad,
                 .phone

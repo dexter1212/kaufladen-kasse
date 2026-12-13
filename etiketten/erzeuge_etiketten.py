@@ -38,8 +38,10 @@ TEXT_FONT_PFADE = [
 ]
 
 SPALTEN, ZEILEN = 3, 4
-BALKEN_BREITE = 0.6 * mm   # breite Balken = zuverlässig lesbar
-BALKEN_HOEHE = 14 * mm
+BALKEN_BREITE = 0.65 * mm   # breite Balken = auch mit der iPad-Kamera gut lesbar
+BALKEN_HOEHE = 18 * mm
+# Weißer Rand links und rechts vom Barcode (Ruhezone), mindestens 10 Balkenbreiten
+RUHEZONE = 6.5 * mm   # entspricht 10 Balkenbreiten
 
 
 def lade_artikel():
@@ -109,9 +111,9 @@ def main():
 
         # Emoji
         bild = emoji_bild(a["emoji"])
-        oben = y0 + zelle_h - 6 * mm
+        oben = y0 + zelle_h - 5 * mm
         if bild:
-            groesse = 20 * mm
+            groesse = 17 * mm
             pdf.drawImage(bild, mitte - groesse / 2, oben - groesse, groesse, groesse,
                           mask="auto", preserveAspectRatio=True, anchor="c")
         else:
@@ -121,16 +123,21 @@ def main():
         # Name und Preis
         pdf.setFillColorRGB(0, 0, 0)
         pdf.setFont("Text", 13)
-        pdf.drawCentredString(mitte, y0 + 39 * mm, a["name"])
+        pdf.drawCentredString(mitte, y0 + 43 * mm, a["name"])
         pdf.setFont("Text", 22)
-        pdf.drawCentredString(mitte, y0 + 30.5 * mm, f'{a["preis"]} \u20ac')
+        pdf.drawCentredString(mitte, y0 + 34.5 * mm, f'{a["preis"]} \u20ac')
 
-        # Code 128 mit Ruhezone, Ziffern darunter
+        # Code 128, Ziffern darunter. Links und rechts bleibt eine breite
+        # weiße Ruhezone, damit auch die iPad-Kamera den Code sicher findet.
         code = Code128(a["barcode"], barWidth=BALKEN_BREITE, barHeight=BALKEN_HOEHE,
                        quiet=False, humanReadable=False)
-        code.drawOn(pdf, mitte - code.width / 2, y0 + 12 * mm)
+        balken_unten = y0 + 10 * mm
+        code.drawOn(pdf, mitte - code.width / 2, balken_unten)
+        frei = (zelle_b - 4 * mm - code.width) / 2
+        if frei < RUHEZONE:
+            print(f"Warnung: Ruhezone bei {a['barcode']} nur {frei / mm:.1f} mm")
         pdf.setFont("Text", 9)
-        pdf.drawCentredString(mitte, y0 + 7 * mm, a["barcode"])
+        pdf.drawCentredString(mitte, y0 + 5.5 * mm, a["barcode"])
 
     pdf.save()
     print(f"{len(artikel)} Etiketten -> {AUSGABE}")

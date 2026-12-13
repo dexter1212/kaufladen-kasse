@@ -4,11 +4,12 @@ Eine kleine Kassen-App für einen **Spielzeug-Kaufladen** (iPad, Swift Playgroun
 Gedacht für Kinder, die noch nicht lesen können: große Kacheln, bunte Grafiken,
 kaum Text. Die Preise (1–9 €) helfen beim Zahlenlernen.
 
-**Stand:** erster Prototyp mit Demo-Sortiment (12 Artikel).
+**Stand:** Prototyp mit Demo-Sortiment (12 Artikel) und Scannen per iPad-Kamera.
 
 ## Was die App kann
 
 - Ein **Bluetooth-1D-Barcode-Scanner** (Tastatur-/HID-Modus) liest die Etiketten der Spielzeug-Artikel.
+- **Scannen mit der iPad-Kamera:** Der große Knopf **📷** (ohne Text, für VoiceOver "Mit Kamera scannen") öffnet eine große Scan-Ansicht. Das klappt auch ohne Bluetooth-Scanner.
 - Jeder gescannte Artikel erscheint in einer großen **Liste**: Grafik, Anzahl ("2 ×"), Einzelpreis und Zeilensumme. Wird derselbe Artikel nochmal gescannt, erhöht sich die Anzahl.
 - Unten steht die **Summe** in riesigen Ziffern ("12 €").
 - Der Knopf **👋 ohne Text** ("Neuer Kunde", für VoiceOver beschriftet) löscht die Liste.
@@ -29,6 +30,7 @@ KaufladenKasse.swiftpm/      Swift-Playgrounds-App (Ordner mit Endung .swiftpm)
   Components.swift           Liste, Summe, Kacheln, Feedback-Animationen
   CheckoutStore.swift        Zustand: Liste, Summe, Töne, "Neuer Kunde"
   ScannerCapture.swift       Scanner-Eingabe (UIKit, unsichtbar)
+  CameraScanner.swift        Kamera-Scan (AVFoundation) und Scan-Ansicht
   Product.swift              Artikel + Demo-Sortiment (Name, Barcode, Preis, Grafik)
 etiketten/
   demo-etiketten.pdf         Druckvorlage: 12 Barcode-Etiketten (A4, 3 × 4)
@@ -55,6 +57,17 @@ den Etiketten braucht er die Schrift *Noto Color Emoji* (Linux:
 `fonts-noto-color-emoji`; unter macOS ist sie nicht nötig, dann den Emoji-Teil
 anpassen oder ohne Emoji drucken).
 
+## Scannen mit der iPad-Kamera
+
+- **Bedienung:** Auf **📷** tippen (neben dem 👋-Knopf unten). Die Scan-Ansicht füllt den ganzen Bildschirm. Den Barcode in den weißen Rahmen halten. Bei Erfolg gibt es einen Piepton, einen kurzen grünen Blitz und unten den erkannten Artikel mit ✅ und Preis. Unten rechts steht die aktuelle Summe. **✖️** oben rechts schließt die Ansicht, **🔄** oben links wechselt zwischen Rück- und Frontkamera.
+- **Warum eine eigene Scan-Ansicht statt einer dauerhaft sichtbaren Kamerakachel?** Das Kamerabild braucht viel Platz, damit die Kinder den Barcode gut treffen. Eine kleine Kachel neben Liste und Produktraster wäre auf dem iPad zu klein, und Liste oder Raster müssten schrumpfen. Außerdem läuft die Kamera nur, solange die Scan-Ansicht offen ist (Akku, Wärme).
+- **Warum AVFoundation und nicht VisionKit?** Der moderne DataScannerViewController aus VisionKit braucht einen A12-Chip oder neuer. Das iPad der 7. Generation hat einen A10. Deshalb nutzt die App AVCaptureSession mit AVCaptureMetadataOutput und erkennt **Code 128**, **EAN-13** und **EAN-8**. Start und Stopp der Kamera laufen in einer eigenen Warteschlange, nicht im Hauptthread. Das Kamerabild wird beim Drehen des iPads passend ausgerichtet.
+- **Frontkamera:** Praktisch, wenn das Kind den Artikel vor das iPad hält und dabei auf den Bildschirm schaut. Sie hat aber nur 1,2 MP. Lieber die Rückkamera (8 MP) nehmen und das Etikett etwa 15–25 cm entfernt und ruhig halten.
+- **Entprellen:** Wird ein Etikett vor die Kamera gehalten, erkennt die Kamera es viele Male pro Sekunde. Derselbe Code wird erst wieder gezählt, wenn er mindestens **1,5 Sekunden** nicht mehr im Bild war. So wird ein Artikel nicht dauernd hochgezählt. Ein anderer Code wird sofort angenommen. Wer denselben Artikel zweimal kaufen will, nimmt ihn kurz weg und hält ihn wieder hin.
+- **Unbekannter Code:** zeigt das gewohnte wackelnde **❓**.
+- **Kamerazugriff:** Beim ersten Öffnen fragt das iPad nach der Kamera. Die Begründung steht in Package.swift (capabilities mit .camera(purposeString: …)). Wird der Zugriff abgelehnt, zeigt die Scan-Ansicht groß 📷🚫 und stürzt nicht ab. Erlauben lässt sich die Kamera unter **Einstellungen → (App-Name) → Kamera**. In Swift Playgrounds kann die App unter dem Namen von Playgrounds erscheinen.
+- **Bluetooth-Scanner und Kamera gleichzeitig:** Solange die Scan-Ansicht offen ist, pausiert die unsichtbare Scanner-Eingabe. Sie gibt den Tastatur-Fokus ab und holt ihn sich nicht per Timer zurück. Nach dem Schließen übernimmt sie ihn wieder.
+
 ## Scanner einrichten (HID-Modus)
 
 1. Der Scanner muss im **HID-/Tastaturmodus** ("Bluetooth HID", "Keyboard Mode", "iOS-kompatibel") laufen. Das ist bei den meisten günstigen Modellen der Standard. Der Scanner tippt dann den Code wie eine Tastatur ein und schickt **Enter** hinterher. Falls er im SPP-Modus (serielle Verbindung) steht, funktioniert er am iPad nicht. In der Anleitung des Scanners steht, wie man per Setup-Barcode umschaltet.
@@ -62,9 +75,12 @@ anpassen oder ohne Emoji drucken).
 3. In der Anleitung des Scanners prüfen, dass **Code 128** aktiv ist (meistens ab Werk) und dass nach dem Code ein **Enter/CR-Suffix** gesendet wird. Ein Suffix-Tab wird von der App ebenfalls als Ende erkannt.
 4. App starten, ein Etikett scannen. Unten links in der Liste erscheint klein der zuletzt empfangene Code (z. B. `⌨︎ 100001`). Das hilft bei der Fehlersuche.
 
-Tipps: Etiketten nicht zu klein drucken, matt (nicht glänzend) und mit weißem Rand
-rundherum. Die Etiketten im PDF verwenden breite Balken, damit auch einfache Scanner
-sie sicher lesen.
+Tipps: Etiketten in Originalgröße drucken (nicht "an Seite anpassen"), matt (nicht
+glänzend) und entlang der gestrichelten Linie ausschneiden, damit links und rechts
+vom Barcode der weiße Rand (Ruhezone) erhalten bleibt. Die Etiketten sind für die
+iPad-Kamera etwas größer und höher als in der ersten Version (Balken ca. 44 mm breit,
+18 mm hoch, Ruhezone je Seite ca. 7,6 mm). Die Barcodes wurden als Bild in mehreren
+Auflösungen mit zbar gelesen: alle 12 Codes korrekt.
 
 ### Warum die Scanner-Eingabe so gelöst ist
 
@@ -104,4 +120,5 @@ Ein Apple-Developer-Account ist **nicht** nötig.
 - Der Code wurde ohne Xcode/iPad geschrieben und nur sorgfältig geprüft, nicht kompiliert. Falls Playgrounds einen Fehler meldet, bitte die Meldung schicken.
 - Die System-Sounds (`AudioServicesPlaySystemSound`) sind kurz und folgen dem Stumm-Schalter des iPads.
 - "Neuer Kunde" löscht sofort ohne Rückfrage.
+- Die Kamera-Funktion ist auf dem iPad noch nicht getestet (Ausrichtung des Kamerabilds, Frontkamera, Berechtigungsdialog).
 - Es gibt keine Datenhaltung: Die Liste ist nach dem Beenden der App weg (gewollt).

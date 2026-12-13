@@ -3,6 +3,7 @@ import UIKit
 
 struct ContentView: View {
     @StateObject private var store = CheckoutStore()
+    @State private var showCamera = false
 
     var body: some View {
         GeometryReader { geo in
@@ -20,10 +21,16 @@ struct ContentView: View {
             }
         }
         .background(
-            ScannerCapture { code in
-                store.handleScan(code)
-            }
+            ScannerCapture(
+                onScan: { code in
+                    store.handleScan(code)
+                },
+                paused: showCamera
+            )
         )
+        .fullScreenCover(isPresented: $showCamera) {
+            CameraScanView(store: store)
+        }
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
         .preferredColorScheme(.light)
@@ -37,7 +44,7 @@ struct ContentView: View {
         HStack(spacing: 16) {
             VStack(spacing: 12) {
                 CartListView(store: store)
-                TotalBarView(store: store)
+                TotalBarView(store: store, showCamera: $showCamera)
             }
             .frame(maxWidth: .infinity)
 
@@ -52,7 +59,7 @@ struct ContentView: View {
             ProductGridView(store: store)
                 .frame(height: height * 0.34)
             CartListView(store: store)
-            TotalBarView(store: store)
+            TotalBarView(store: store, showCamera: $showCamera)
         }
         .padding(16)
     }

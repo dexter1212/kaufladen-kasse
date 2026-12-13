@@ -9,15 +9,23 @@ import UIKit
 /// niemals die Bildschirmtastatur.
 struct ScannerCapture: UIViewRepresentable {
     var onScan: (String) -> Void
+    /// Solange z. B. die Kamera-Ansicht offen ist, holt sich die View den
+    /// Fokus nicht zurück.
+    var paused: Bool = false
 
     func makeUIView(context: Context) -> ScannerCaptureView {
         let view = ScannerCaptureView()
         view.onScan = onScan
+        view.isPaused = paused
         return view
     }
 
     func updateUIView(_ uiView: ScannerCaptureView, context: Context) {
         uiView.onScan = onScan
+        uiView.isPaused = paused
+        if !paused {
+            uiView.claimFocus()
+        }
     }
 }
 
@@ -27,6 +35,19 @@ final class ScannerCaptureView: UIView {
     private var buffer = ""
     private var lastKeyTime = Date.distantPast
     private var keepAliveTimer: Timer?
+
+    var isPaused = false {
+        didSet {
+            if isPaused {
+                buffer = ""
+                if isFirstResponder {
+                    _ = resignFirstResponder()
+                }
+            } else {
+                claimFocus()
+            }
+        }
+    }
 
     /// Pause zwischen zwei Zeichen, ab der der Puffer verworfen wird
     /// (schützt vor einzelnen versehentlichen Tastendrücken).
@@ -71,8 +92,8 @@ final class ScannerCaptureView: UIView {
         claimFocus()
     }
 
-    private func claimFocus() {
-        if window != nil && !isFirstResponder {
+    func claimFocus() {
+        if !isPaused && window != nil && !isFirstResponder {
             _ = becomeFirstResponder()
         }
     }
