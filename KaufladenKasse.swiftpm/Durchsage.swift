@@ -81,7 +81,7 @@ final class PAAnnouncer: ObservableObject {
     // Nur audioQueue
     private let audioQueue = DispatchQueue(label: "de.dennis.kaufladenkasse.durchsage")
     private var liveEngine: AVAudioEngine?
-    private var liveInMixer: AVAudioMixerNode?
+    private var liveTapNode: AVAudioNode?
     private var recordBox: SampleBox?
     private var playbackEngine: AVAudioEngine?
     private var playbackPlayer: AVAudioPlayerNode?
@@ -89,16 +89,56 @@ final class PAAnnouncer: ObservableObject {
     private var pendingGen = -1
     private var sessionToken = 0
 
-    /// Wie lange der Gong ungefähr dauert, bevor das Mikrofon aufgeht.
+    /// Länge des Eröffnungs-Gongs (siehe openingChime).
+    private let openingChimeLength: TimeInterval = 1.5
+    /// Wie lange der Gong ungefähr dauert, bevor das Mikrofon aufgeht (Live-Modus).
     private let chimeDelay: TimeInterval = 0.95
+    /// Im Modus "danach abspielen" startet die Aufnahme erst, wenn der Gong
+    /// sicher zu Ende ist (Länge + kleiner Abstand).
+    private var recordStartDelay: TimeInterval { return openingChimeLength + 0.3 }
     /// Maximale Dauer einer Durchsage.
     private let maxSeconds: TimeInterval = 30
     /// Ab dieser Lautstärke gilt Sprache (Rauschsperre).
-    private let gateThreshold: Float = 0.008
+    private let gateThreshold: Float = 0.010
+    /// Kürzere Aufnahmen (versehentliches Antippen) werden nicht abgespielt.
+    private let minRecordedSeconds: Double = 0.3
+
+    /// Ist ein externes Mikrofon (Klinke, Lightning/USB) als Eingang gewählt?
+    @Published private(set) var externalMic = false
+    private var routeObserver: NSObjectProtocol?
 
     init() {
         let saved = UserDefaults.standard.string(forKey: "durchsageModus") ?? ""
         mode = Mode(rawValue: saved) ?? .live
+        routeObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.routeChangeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.refreshMicInfo()
+        }
+        refreshMicInfo()
+    }
+
+    deinit {
+        if let observer = routeObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
+
+    /// Prüft, ob ein externes Mikrofon angeschlossen ist (nur Anzeige).
+    private func refreshMicInfo() {
+        let inputs = AVAudioSession.sharedInstance().availableInputs ?? []
+        externalMic = inputs.contains { PAAnnouncer.isExternalMic($0) }
+    }
+
+    static func isExternalMic(_ port: AVAudioSessionPortDescription) -> Bool {
+        switch port.portType {
+        case .headsetMic, .usbAudio, .lineIn:
+            return true
+        default:
+            return false
+        }
     }
 
     // MARK: Bedienung (Hauptthread)
@@ -185,6 +225,26 @@ final class PAAnnouncer: ObservableObject {
 
     // MARK: Audio (audioQueue)
 
+    /// Externes Mikrofon (Klinke, Lightning/USB) als Eingang bevorzugen, die
+    /// Ausgabe aber über den iPad-Lautsprecher laufen lassen. Ist ein
+    /// Bluetooth-Lautsprecher (A2DP) verbunden, bleibt die Ausgabe dort.
+    private func configureRoute(_ session: AVAudioSession) {
+        let inputs = session.availableInputs ?? []
+        if let external = inputs.first(where: { PAAnnouncer.isExternalMic($0) }) {
+            try? session.setPreferredInput(external)
+        } else {
+            try? session.setPreferredInput(nil)
+        }
+        let bluetoothOutput = session.currentRoute.outputs.contains { output in
+            output.portType == .bluetoothA2DP || output.portType == .bluetoothLE || output.portType == .bluetoothHFP
+        }
+        if bluetoothOutput {
+            try? session.overrideOutputAudioPort(.none)
+        } else {
+            try? session.overrideOutputAudioPort(.speaker)
+        }
+    }
+
     private func audioStart(gen: Int, mode: Mode, chime: Bool) {
         teardownPlayback()
         teardownLive()
@@ -193,6 +253,7 @@ final class PAAnnouncer: ObservableObject {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothA2DP])
             try session.setActive(true)
+            configureRoute(session)
         } catch {
             DispatchQueue.main.async { [weak self] in
                 self?.cancelStart(gen: gen)
@@ -203,7 +264,8 @@ final class PAAnnouncer: ObservableObject {
         var delay: TimeInterval = 0.05
         if chime {
             playChime(PAAnnouncer.openingChime)
-            delay = chimeDelay
+            // Im Modus "danach abspielen" darf der Gong nicht mit aufgenommen werden.
+            delay = (mode == .afterwards) ? recordStartDelay : chimeDelay
         }
         audioQueue.asyncAfter(deadline: .now() + delay) { [weak self] in
             self?.goLive(gen: gen, mode: mode)
@@ -251,21 +313,39 @@ final class PAAnnouncer: ObservableObject {
             throw NSError(domain: "Durchsage", code: 1)
         }
 
-        let inMixer = AVAudioMixerNode()
-        let gate = AVAudioMixerNode()
-        gate.outputVolume = 0
-        engine.attach(inMixer)
-        engine.attach(gate)
-        engine.connect(input, to: inMixer, format: nil)
-        engine.connect(inMixer, to: gate, format: mono)
-
+        var tapFormat: AVAudioFormat = mono
+        let tapNode: AVAudioNode
+        // Nur im Live-Modus vorhanden (Rauschsperre).
+        var gateNode: AVAudioMixerNode? = nil
         if live {
+            let inMixer = AVAudioMixerNode()
+            let gate = AVAudioMixerNode()
+            gate.outputVolume = 0
+            engine.attach(inMixer)
+            engine.attach(gate)
+            engine.connect(input, to: inMixer, format: nil)
+            engine.connect(inMixer, to: gate, format: mono)
+            gateNode = gate
+
             let chain = attachEffects(to: engine, format: mono)
             engine.connect(gate, to: chain.head, format: mono)
             engine.connect(chain.tail, to: engine.mainMixerNode, format: mono)
+            tapNode = inMixer
+            tapFormat = mono
         } else {
-            // Nur aufnehmen: Das Signal wird stumm weitergeleitet.
-            engine.connect(gate, to: engine.mainMixerNode, format: mono)
+            // Nur aufnehmen: Der Eingang läuft ausschließlich in einen
+            // Mixer, dessen Lautstärke fest auf 0 steht. Der Tap davor
+            // schreibt nur in den Puffer, hörbar ist nichts.
+            let mute = AVAudioMixerNode()
+            mute.outputVolume = 0
+            engine.attach(mute)
+            engine.connect(input, to: mute, format: nil)
+            // Damit die Engine den Eingang überhaupt verarbeitet, muss der
+            // Mixer mit dem Ausgang verbunden sein. Lautstärke 0 = unhörbar.
+            engine.connect(mute, to: engine.mainMixerNode, format: nil)
+            mute.outputVolume = 0
+            tapNode = mute
+            tapFormat = mute.outputFormat(forBus: 0)
         }
 
         let box: SampleBox? = live ? nil : SampleBox(sampleRate: rate, maxSeconds: maxSeconds)
@@ -273,7 +353,7 @@ final class PAAnnouncer: ObservableObject {
         let threshold = gateThreshold
         let isLive = live
 
-        inMixer.installTap(onBus: 0, bufferSize: 1024, format: mono) { [weak self, weak gate] buffer, _ in
+        tapNode.installTap(onBus: 0, bufferSize: 1024, format: tapFormat) { [weak self] buffer, _ in
             guard let channel = buffer.floatChannelData?[0] else { return }
             let count = Int(buffer.frameLength)
             if count == 0 { return }
@@ -286,14 +366,14 @@ final class PAAnnouncer: ObservableObject {
             box?.append(channel, count: count)
 
             let now = ProcessInfo.processInfo.systemUptime
-            if isLive {
+            if isLive, let gate = gateNode {
                 // Rauschsperre: nur durchlassen, solange gesprochen wird.
                 if rms > threshold {
                     state.holdUntil = now + 0.3
                 }
                 let target: Float = now < state.holdUntil ? 1 : 0
                 state.gain += (target - state.gain) * 0.4
-                gate?.outputVolume = state.gain
+                gate.outputVolume = state.gain
             }
             if now - state.lastPublish > 0.05 {
                 state.lastPublish = now
@@ -307,7 +387,7 @@ final class PAAnnouncer: ObservableObject {
         engine.prepare()
         try engine.start()
         liveEngine = engine
-        liveInMixer = inMixer
+        liveTapNode = tapNode
         recordBox = box
     }
 
@@ -341,7 +421,7 @@ final class PAAnnouncer: ObservableObject {
 
         // Vorsichtige Gesamtlautstärke gegen Rückkopplung.
         let output = AVAudioMixerNode()
-        output.outputVolume = 0.8
+        output.outputVolume = 0.75
 
         engine.attach(eq)
         engine.attach(distortion)
@@ -364,7 +444,7 @@ final class PAAnnouncer: ObservableObject {
         }
         teardownLive()
 
-        if !recorded.isEmpty {
+        if Double(recorded.count) >= rate * minRecordedSeconds {
             startPlayback(samples: recorded, rate: rate)
         } else {
             if wasLive && chime {
@@ -395,6 +475,16 @@ final class PAAnnouncer: ObservableObject {
         }
         buffer.frameLength = AVAudioFrameCount(samples.count)
 
+        // Nur Wiedergabe: Das Mikrofon ist dabei aus.
+        let session = AVAudioSession.sharedInstance()
+        try? session.setActive(false)
+        try? session.setCategory(.playback, mode: .default, options: [])
+        try? session.setActive(true)
+        let bluetoothOutput = session.currentRoute.outputs.contains { output in
+            output.portType == .bluetoothA2DP || output.portType == .bluetoothLE || output.portType == .bluetoothHFP
+        }
+        try? session.overrideOutputAudioPort(bluetoothOutput ? .none : .speaker)
+
         let engine = AVAudioEngine()
         let player = AVAudioPlayerNode()
         engine.attach(player)
@@ -416,11 +506,11 @@ final class PAAnnouncer: ObservableObject {
 
     private func teardownLive() {
         if let engine = liveEngine {
-            liveInMixer?.removeTap(onBus: 0)
+            liveTapNode?.removeTap(onBus: 0)
             engine.stop()
         }
         liveEngine = nil
-        liveInMixer = nil
+        liveTapNode = nil
         recordBox = nil
     }
 
@@ -525,17 +615,14 @@ struct AnnounceButton: View {
     let chimes: Bool
 
     @GestureState private var pressing = false
-    @State private var pulse = false
 
     var body: some View {
         ZStack {
             if announcer.isActive {
-                // Pegelanzeige: Ring wächst mit der Lautstärke
-                Circle()
-                    .strokeBorder(Color.white.opacity(0.9), lineWidth: 6)
-                    .frame(width: 92, height: 92)
-                    .scaleEffect(1.08 + announcer.level * 0.35)
-                    .animation(.easeOut(duration: 0.1), value: announcer.level)
+                // Nur während der Durchsage vorhanden. Wird die Durchsage
+                // beendet, verschwindet die Ansicht samt Animation komplett,
+                // deshalb kann das Pulsieren nicht "hängen bleiben".
+                PulseRing(announcer: announcer)
             }
             ZStack {
                 RoundedRectangle(cornerRadius: 30, style: .continuous)
@@ -556,7 +643,6 @@ struct AnnounceButton: View {
             )
             .shadow(color: announcer.isActive ? Color.toyRed.opacity(0.9) : Color.black.opacity(0.2),
                     radius: announcer.isActive ? 18 : 4, x: 0, y: 3)
-            .scaleEffect(announcer.isActive ? (pulse ? 1.08 : 0.96) : 1.0)
         }
         .frame(width: 92, height: 92)
         .contentShape(Rectangle())
@@ -573,22 +659,35 @@ struct AnnounceButton: View {
                 announcer.end()
             }
         }
-        .onChange(of: announcer.isActive) { _, active in
-            if active {
-                withAnimation(.easeInOut(duration: 0.5).repeatForever(autoreverses: true)) {
-                    pulse = true
-                }
-            } else {
-                withAnimation(.easeOut(duration: 0.2)) {
-                    pulse = false
-                }
-            }
-        }
         .accessibilityLabel("Durchsage")
         .accessibilityAddTraits(.isButton)
     }
 }
 
+/// Pulsierender Ring mit Pegelanzeige. Die Größe wird aus der Uhrzeit
+/// berechnet (TimelineView), es gibt also keine gespeicherte Animation,
+/// die nach dem Ende weiterlaufen könnte.
+struct PulseRing: View {
+    @ObservedObject var announcer: PAAnnouncer
+
+    var body: some View {
+        TimelineView(.animation) { context in
+            let t = context.date.timeIntervalSinceReferenceDate
+            let wave = 0.5 + 0.5 * sin(t * 2.0 * Double.pi / 1.0)
+            ZStack {
+                Circle()
+                    .strokeBorder(Color.white.opacity(0.9), lineWidth: 6)
+                    .frame(width: 92, height: 92)
+                    .scaleEffect(1.08 + announcer.level * 0.35)
+                RoundedRectangle(cornerRadius: 34, style: .continuous)
+                    .strokeBorder(Color.toyRed.opacity(0.25 + 0.5 * wave), lineWidth: 8)
+                    .frame(width: 104, height: 104)
+                    .scaleEffect(1.0 + 0.06 * wave)
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
 /// Kleiner Schalter für Erwachsene: live sprechen oder aufnehmen und danach abspielen.
 struct AnnounceModeToggle: View {
     @ObservedObject var announcer: PAAnnouncer

@@ -92,6 +92,7 @@ ausgegeben wird, kann sie sich aufschaukeln und pfeifen. Gegenmaßnahmen im Modu
 3. **Vorsichtige Lautstärke** der Effekt-Kette (80 %). Hauptlautstärke des iPads moderat einstellen.
 4. Kein Echo-/Delay-Effekt in der Kette, nur Hall (Delay würde die Rückkopplung verstärken).
 5. Der Gong läuft vor dem Mikrofon-Start, damit er nicht selbst eingefangen wird.
+6. Kleine Nachjustierung nach dem ersten Test: Die Rauschsperre spricht etwas später an (Schwelle 0,010 statt 0,008), und die Ausgangslautstärke der Effekt-Kette liegt bei 75 % statt 80 %. Der Klang bleibt sonst gleich.
 
 Wenn es trotzdem pfeift oder die Stimme zu leise ist: Lautstärke am iPad etwas verringern und etwas weiter weg vom Gerät sprechen.
 Alternativ gibt es einen **zweiten Modus ohne Rückkopplungsrisiko**.
@@ -101,6 +102,24 @@ Alternativ gibt es einen **zweiten Modus ohne Rückkopplungsrisiko**.
 Unten rechts in der Liste steht ein kleiner Schalter: **🎙 Live** (sofort hörbar) oder **🎙 ⏪** (aufnehmen, solange der Knopf gehalten wird,
 und die verfremdete Aufnahme **nach dem Loslassen** abspielen; bis 30 s). Der zweite Modus kann nicht pfeifen. Die Einstellung wird gespeichert.
 Klappt die Sprachverarbeitung auf dem Gerät nicht, nutzt die App automatisch den Modus "nach dem Loslassen".
+
+So funktioniert der Modus "nach dem Loslassen" ohne Rückkopplung:
+- Beim Aufnehmen läuft das Mikrofon nur in einen Mixer mit Lautstärke 0. Es wird nichts ausgegeben, der Tap schreibt nur in einen Puffer.
+- Die Aufnahme beginnt erst, wenn der Eröffnungs-Gong sicher zu Ende ist (1,8 s nach dem Drücken). So wird der Gong nicht mit aufgenommen.
+- Beim Loslassen wird die Aufnahme-Engine vollständig gestoppt, und die Audio-Sitzung wechselt auf reine Wiedergabe (Mikrofon aus). Die Aufnahme wird dann verfremdet abgespielt.
+- Sehr kurze Aufnahmen (unter 0,3 s, versehentliches Antippen) werden nicht abgespielt.
+
+### Externes Mikrofon
+
+Wenn ein externes Mikrofon angeschlossen ist (Ansteckmikrofon über die 3,5-mm-Klinke, Lightning- oder USB-Mikrofon, Headset mit Mikrofon),
+benutzt die Durchsage es automatisch als Eingang. Die Ausgabe kommt trotzdem aus dem **iPad-Lautsprecher**. Ist ein Bluetooth-Lautsprecher
+verbunden, bleibt die Ausgabe dort.
+
+Tipps:
+- Das Mikrofon möglichst weit vom iPad-Lautsprecher entfernt halten oder aufstellen, und nicht auf den Lautsprecher richten.
+- Ein Ansteckmikrofon nah am Mund erlaubt leiseres Sprechen, dann muss das iPad nicht laut sein.
+- Manche Klinken-Mikrofone brauchen einen TRRS-Stecker (4 Kontakte). Ein Adapter kann nötig sein.
+- Ob ein externes Mikrofon erkannt wurde, sieht man nicht direkt in der App. Am einfachsten: sprechen und prüfen, ob die Stimme lauter und klarer klingt.
 
 ### Audio-Sitzung
 
