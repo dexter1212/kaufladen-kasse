@@ -153,9 +153,17 @@ struct CartListView: View {
             }
         }
         .overlay(alignment: .bottomTrailing) {
-            // Nur für Erwachsene: Durchsage live oder nach dem Loslassen
-            AnnounceModeToggle(announcer: announcer)
-                .padding(10)
+            VStack(alignment: .trailing, spacing: 4) {
+                if !announcer.debugText.isEmpty {
+                    // Kleine Diagnosezeile für Erwachsene
+                    Text(announcer.debugText)
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(Color.gray.opacity(0.8))
+                }
+                // Nur für Erwachsene: Durchsage live oder nach dem Loslassen
+                AnnounceModeToggle(announcer: announcer)
+            }
+            .padding(10)
         }
         .overlay(alignment: .bottomLeading) {
             if !store.lastCode.isEmpty {

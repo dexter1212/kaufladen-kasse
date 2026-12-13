@@ -3,35 +3,6 @@ import AVFoundation
 
 // MARK: - Hilfsklassen für die Audio-Threads
 
-/// Sammelt aufgenommene Samples (thread-sicher), für den Modus "danach abspielen".
-private final class SampleBox {
-    let sampleRate: Double
-    private let maxSamples: Int
-    private let lock = NSLock()
-    private var data: [Float] = []
-
-    init(sampleRate: Double, maxSeconds: Double) {
-        self.sampleRate = sampleRate
-        self.maxSamples = Int(sampleRate * maxSeconds)
-    }
-
-    func append(_ pointer: UnsafePointer<Float>, count: Int) {
-        lock.lock()
-        defer { lock.unlock() }
-        let room = maxSamples - data.count
-        if room <= 0 { return }
-        data.append(contentsOf: UnsafeBufferPointer(start: pointer, count: min(count, room)))
-    }
-
-    func take() -> [Float] {
-        lock.lock()
-        defer { lock.unlock() }
-        let result = data
-        data = []
-        return result
-    }
-}
-
 /// Zustand der einfachen Rauschsperre (Noise Gate); nur im Audio-Thread benutzt.
 private final class GateState {
     var gain: Float = 0
@@ -82,7 +53,6 @@ final class PAAnnouncer: ObservableObject {
     private let audioQueue = DispatchQueue(label: "de.dennis.kaufladenkasse.durchsage")
     private var liveEngine: AVAudioEngine?
     private var liveTapNode: AVAudioNode?
-    private var recordBox: SampleBox?
     private var playbackEngine: AVAudioEngine?
     private var playbackPlayer: AVAudioPlayerNode?
     private var chimePlayer: AVAudioPlayer?
@@ -105,7 +75,18 @@ final class PAAnnouncer: ObservableObject {
 
     /// Ist ein externes Mikrofon (Klinke, Lightning/USB) als Eingang gewählt?
     @Published private(set) var externalMic = false
+    /// Kleine Diagnosezeile für Erwachsene (z. B. "⏪ 2.4s aufgenommen").
+    @Published private(set) var debugText = ""
     private var routeObserver: NSObjectProtocol?
+    private var configObserver: NSObjectProtocol?
+    /// Aufnahme im Modus "danach abspielen" (nur audioQueue).
+    private var recordFile: AVAudioFile?
+    private var recordURL: URL?
+    private var recordedFrames: AVAudioFramePosition = 0
+    private var recordRate: Double = 44100
+    private var recordPeak: Float = 0
+    /// Läuft gerade eine Aufnahme im Modus "danach abspielen"?
+    private var recordingActive = false
 
     init() {
         let saved = UserDefaults.standard.string(forKey: "durchsageModus") ?? ""
@@ -130,6 +111,13 @@ final class PAAnnouncer: ObservableObject {
     private func refreshMicInfo() {
         let inputs = AVAudioSession.sharedInstance().availableInputs ?? []
         externalMic = inputs.contains { PAAnnouncer.isExternalMic($0) }
+    }
+
+    /// Diagnosezeile setzen (von beliebigem Thread).
+    private func setDebug(_ text: String) {
+        DispatchQueue.main.async { [weak self] in
+            self?.debugText = text
+        }
     }
 
     static func isExternalMic(_ port: AVAudioSessionPortDescription) -> Bool {
@@ -333,9 +321,9 @@ final class PAAnnouncer: ObservableObject {
             tapNode = inMixer
             tapFormat = mono
         } else {
-            // Nur aufnehmen: Der Eingang läuft ausschließlich in einen
-            // Mixer, dessen Lautstärke fest auf 0 steht. Der Tap davor
-            // schreibt nur in den Puffer, hörbar ist nichts.
+            // Nur aufnehmen: Der Eingang läuft in einen Mixer, dessen
+            // Lautstärke fest auf 0 steht, damit nichts hörbar wird.
+            // Aufgenommen wird direkt am Eingang (vor diesem Mixer).
             let mute = AVAudioMixerNode()
             mute.outputVolume = 0
             engine.attach(mute)
@@ -344,11 +332,29 @@ final class PAAnnouncer: ObservableObject {
             // Mixer mit dem Ausgang verbunden sein. Lautstärke 0 = unhörbar.
             engine.connect(mute, to: engine.mainMixerNode, format: nil)
             mute.outputVolume = 0
-            tapNode = mute
-            tapFormat = mute.outputFormat(forBus: 0)
+            tapNode = input
+            tapFormat = hardwareFormat
         }
 
-        let box: SampleBox? = live ? nil : SampleBox(sampleRate: rate, maxSeconds: maxSeconds)
+        // Aufnahme in eine Datei (nur Modus "danach abspielen").
+        var file: AVAudioFile? = nil
+        if !live {
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("durchsage-aufnahme.caf")
+            try? FileManager.default.removeItem(at: url)
+            do {
+                file = try AVAudioFile(forWriting: url, settings: tapFormat.settings,
+                                       commonFormat: tapFormat.commonFormat, interleaved: tapFormat.isInterleaved)
+                recordURL = url
+            } catch {
+                setDebug("⏪ Aufnahmedatei: \(error.localizedDescription)")
+            }
+            recordFile = file
+            recordedFrames = 0
+            recordPeak = 0
+            recordRate = tapFormat.sampleRate
+            recordingActive = true
+        }
+        let maxFrames = AVAudioFramePosition(tapFormat.sampleRate * maxSeconds)
         let state = GateState()
         let threshold = gateThreshold
         let isLive = live
@@ -363,7 +369,13 @@ final class PAAnnouncer: ObservableObject {
                 sum += v * v
             }
             let rms = (sum / Float(count)).squareRoot()
-            box?.append(channel, count: count)
+            if let file = file, file.length < maxFrames {
+                do {
+                    try file.write(from: buffer)
+                } catch {
+                    // Einzelne Schreibfehler ignorieren.
+                }
+            }
 
             let now = ProcessInfo.processInfo.systemUptime
             if isLive, let gate = gateNode {
@@ -388,7 +400,6 @@ final class PAAnnouncer: ObservableObject {
         try engine.start()
         liveEngine = engine
         liveTapNode = tapNode
-        recordBox = box
     }
 
     /// Klang einer Lautsprecher-Durchsage: Telefon-Bandbreite, leichte
@@ -435,18 +446,31 @@ final class PAAnnouncer: ObservableObject {
 
     private func audioStop(mode: Mode, chime: Bool) {
         pendingGen = -1
-        let wasLive = (liveEngine != nil && recordBox == nil)
-        var recorded: [Float] = []
-        var rate: Double = 44100
-        if let box = recordBox {
-            recorded = box.take()
-            rate = box.sampleRate
-        }
+        let wasRecording = recordingActive && liveEngine != nil
+        recordingActive = false
+        let wasLive = (liveEngine != nil && !wasRecording)
+        // Tap entfernen und Engine stoppen, dann ist die Datei fertig geschrieben.
         teardownLive()
+        recordFile = nil
 
-        if Double(recorded.count) >= rate * minRecordedSeconds {
-            startPlayback(samples: recorded, rate: rate)
+        var frames: AVAudioFramePosition = 0
+        var peak: Float = 0
+        if wasRecording, let url = recordURL, let file = try? AVAudioFile(forReading: url) {
+            frames = file.length
+            peak = PAAnnouncer.peak(of: file)
+        }
+        let seconds = recordRate > 0 ? Double(frames) / recordRate : 0
+
+        if wasRecording {
+            setDebug(String(format: "⏪ %.1fs aufgenommen, Pegel %.2f", seconds, peak))
+        }
+
+        if wasRecording, seconds >= minRecordedSeconds, let url = recordURL {
+            startPlayback(url: url, seconds: seconds, recordedPeak: peak)
         } else {
+            if wasRecording {
+                setDebug(String(format: "⏪ nur %.1fs aufgenommen – nichts abgespielt", seconds))
+            }
             if wasLive && chime {
                 playChime(PAAnnouncer.closingChime)
                 scheduleDeactivate(after: 1.2)
@@ -457,51 +481,100 @@ final class PAAnnouncer: ObservableObject {
         }
     }
 
-    private func startPlayback(samples: [Float], rate: Double) {
-        guard let mono = AVAudioFormat(standardFormatWithSampleRate: rate, channels: 1),
-              let buffer = AVAudioPCMBuffer(pcmFormat: mono, frameCapacity: AVAudioFrameCount(samples.count)),
-              let channel = buffer.floatChannelData?[0] else {
-            scheduleDeactivate(after: 0.3)
-            return
-        }
-        // Lautstärke angleichen, damit leise Stimmen gut hörbar sind.
-        var peak: Float = 0
-        for value in samples {
-            peak = max(peak, abs(value))
-        }
-        let scale: Float = peak > 0.0005 ? min(0.85 / peak, 8) : 1
-        for i in 0..<samples.count {
-            channel[i] = samples[i] * scale
-        }
-        buffer.frameLength = AVAudioFrameCount(samples.count)
-
-        // Nur Wiedergabe: Das Mikrofon ist dabei aus.
+    private func startPlayback(url: URL, seconds: Double, recordedPeak: Float) {
+        // Zuerst die Aufnahme-Engine ist schon gestoppt. Jetzt auf reine
+        // Wiedergabe umstellen (Mikrofon aus) und ERST DANACH eine neue
+        // Engine erzeugen. Ein Kategoriewechsel stoppt eine bestehende Engine.
         let session = AVAudioSession.sharedInstance()
         try? session.setActive(false)
-        try? session.setCategory(.playback, mode: .default, options: [])
-        try? session.setActive(true)
+        do {
+            try session.setCategory(.playback, mode: .default, options: [])
+            try session.setActive(true)
+        } catch {
+            setDebug("⏪ Wiedergabe-Sitzung: \(error.localizedDescription)")
+        }
         let bluetoothOutput = session.currentRoute.outputs.contains { output in
             output.portType == .bluetoothA2DP || output.portType == .bluetoothLE || output.portType == .bluetoothHFP
         }
         try? session.overrideOutputAudioPort(bluetoothOutput ? .none : .speaker)
 
-        let engine = AVAudioEngine()
-        let player = AVAudioPlayerNode()
-        engine.attach(player)
-        let chain = attachEffects(to: engine, format: mono)
-        engine.connect(player, to: chain.head, format: mono)
-        engine.connect(chain.tail, to: engine.mainMixerNode, format: mono)
         do {
+            let file = try AVAudioFile(forReading: url)
+            let format = file.processingFormat
+
+            let engine = AVAudioEngine()
+            let player = AVAudioPlayerNode()
+            engine.attach(player)
+            let chain = attachEffects(to: engine, format: format)
+            engine.connect(player, to: chain.head, format: format)
+            engine.connect(chain.tail, to: engine.mainMixerNode, format: format)
+
+            // Leise Aufnahmen etwas anheben (höchstens 4-fach).
+            player.volume = recordedPeak > 0.0005 ? min(max(1, 0.6 / recordedPeak), 4) : 1
+
             engine.prepare()
             try engine.start()
-            player.scheduleBuffer(buffer, completionHandler: nil)
-            player.play()
             playbackEngine = engine
             playbackPlayer = player
-            scheduleDeactivate(after: Double(samples.count) / rate + 2.5)
+            sessionToken += 1
+            let token = sessionToken
+
+            // Konfigurationswechsel (z. B. Route) stoppt die Engine: neu starten.
+            if let old = configObserver {
+                NotificationCenter.default.removeObserver(old)
+            }
+            configObserver = NotificationCenter.default.addObserver(
+                forName: .AVAudioEngineConfigurationChange,
+                object: engine,
+                queue: nil
+            ) { [weak self] _ in
+                self?.audioQueue.async {
+                    guard let self = self, let engine = self.playbackEngine, !engine.isRunning else { return }
+                    try? engine.start()
+                    self.playbackPlayer?.play()
+                }
+            }
+
+            player.scheduleFile(file, at: nil, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+                self?.audioQueue.async {
+                    guard let self = self, self.sessionToken == token else { return }
+                    self.setDebug(String(format: "⏪ %.1fs aufgenommen, Pegel %.2f – abgespielt", seconds, recordedPeak))
+                    self.scheduleDeactivate(after: 0.3)
+                }
+            }
+            player.play()
+            setDebug(String(format: "⏪ %.1fs aufgenommen, Pegel %.2f – Wiedergabe läuft", seconds, recordedPeak))
+            // Sicherheitsnetz, falls die Rückmeldung ausbleibt.
+            scheduleDeactivate(after: seconds + 4.0)
         } catch {
+            setDebug("⏪ Wiedergabe-Fehler: \(error.localizedDescription)")
             scheduleDeactivate(after: 0.3)
         }
+    }
+
+    /// Größter Betrag eines Samples in der Datei (für Diagnose und Lautstärke).
+    static func peak(of file: AVAudioFile) -> Float {
+        let format = file.processingFormat
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 8192) else { return 0 }
+        var peak: Float = 0
+        file.framePosition = 0
+        while file.framePosition < file.length {
+            do {
+                try file.read(into: buffer)
+            } catch {
+                break
+            }
+            let count = Int(buffer.frameLength)
+            if count == 0 { break }
+            guard let channels = buffer.floatChannelData else { break }
+            for c in 0..<Int(format.channelCount) {
+                for i in 0..<count {
+                    peak = max(peak, abs(channels[c][i]))
+                }
+            }
+        }
+        file.framePosition = 0
+        return peak
     }
 
     private func teardownLive() {
@@ -511,7 +584,6 @@ final class PAAnnouncer: ObservableObject {
         }
         liveEngine = nil
         liveTapNode = nil
-        recordBox = nil
     }
 
     private func teardownPlayback() {

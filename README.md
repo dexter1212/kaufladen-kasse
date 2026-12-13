@@ -109,6 +109,11 @@ So funktioniert der Modus "nach dem Loslassen" ohne Rückkopplung:
 - Beim Loslassen wird die Aufnahme-Engine vollständig gestoppt, und die Audio-Sitzung wechselt auf reine Wiedergabe (Mikrofon aus). Die Aufnahme wird dann verfremdet abgespielt.
 - Sehr kurze Aufnahmen (unter 0,3 s, versehentliches Antippen) werden nicht abgespielt.
 
+### Diagnosezeile
+
+Unten rechts in der Liste steht klein eine Diagnosezeile für Erwachsene, z. B. "⏪ 2.4s aufgenommen, Pegel 0.31 – abgespielt".
+"Pegel" ist der lauteste Wert der Aufnahme (0 bis 1). Ist er nahe 0, kam kein Ton vom Mikrofon. Fehlermeldungen stehen ebenfalls dort.
+
 ### Externes Mikrofon
 
 Wenn ein externes Mikrofon angeschlossen ist (Ansteckmikrofon über die 3,5-mm-Klinke, Lightning- oder USB-Mikrofon, Headset mit Mikrofon),
