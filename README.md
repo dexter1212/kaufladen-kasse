@@ -94,7 +94,7 @@ Ein Apple-Developer-Account ist **nicht** nötig.
 1. Die Datei `KaufladenKasse.zip` aufs iPad bringen (AirDrop, iCloud Drive, Dropbox …, oder in GitHub über **Code → Download ZIP** das ganze Repo laden; dann liegt der Ordner `KaufladenKasse.swiftpm` darin).
 2. In der **Dateien-App** das ZIP antippen, es wird entpackt. Es entsteht der Ordner `KaufladenKasse.swiftpm`.
 3. Den Ordner **`KaufladenKasse.swiftpm` antippen**. Er öffnet sich in Swift Playgrounds. Falls nicht: gedrückt halten → **Teilen/Öffnen mit → Swift Playgrounds**.
-4. In Playgrounds oben rechts auf **▶︎ (Play)** tippen, die App startet im Vollbild. Dort lässt sich der Ordner später auch über **„Zur App-Bibliothek hinzufügen"**/Teilen sichern.
+4. In Playgrounds oben rechts auf **▶︎ (Play)** tippen, die App startet im Vollbild.
 5. Den Scanner koppeln (siehe oben) und los.
 
 **Updates:** Swift Playgrounds kennt kein Git. Für Änderungen gibt es immer ein neues ZIP. Das neue ZIP wie oben entpacken. Das alte Projekt in Playgrounds vorher löschen oder umbenennen, damit es nicht doppelt vorhanden ist.
