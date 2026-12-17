@@ -15,6 +15,10 @@ struct ProductInfoResult: Sendable {
     var source: String?
     /// true, wenn es ein Bild gibt, es aber nicht geladen werden konnte.
     var imageFailed: Bool = false
+    /// Optional direkt mitgelieferter Preis (z. B. deutscher Buchpreis aus DNB SRU).
+    var priceEuros: Int? = nil
+    /// true, wenn die Metadaten-Abfrage (z. B. DNB SRU) wegen Netzwerk/Timeout fehlgeschlagen ist.
+    var metaFailed: Bool = false
 }
 
 /// Ergebnis der Preissuche bei Open Prices.
@@ -60,16 +64,39 @@ final class EANLookupService: Sendable {
     func fetchProductInfo(ean: String) async -> ProductInfoResult {
         var sawNetworkError = false
 
-        // Bücher (ISBN-13 beginnt mit 978 oder 979): zuerst das Cover bei der
-        // Deutschen Nationalbibliothek holen.
-        if ean.count == 13 && (ean.hasPrefix("978") || ean.hasPrefix("979")) {
-            switch await fetchDNBCover(isbn: ean) {
+        // Bücher (ISBN-13 beginnt mit 978 oder 979): Cover und Titel/Preis parallel
+        // bei der Deutschen Nationalbibliothek (Cover + SRU MARC21-XML) abrufen.
+        if EANLookupService.isISBN(ean) {
+            async let coverTask = fetchDNBCover(isbn: ean)
+            async let metaTask = fetchDNBMetadata(isbn: ean)
+            let cover = await coverTask
+            let meta = await metaTask
+
+            var coverData: Data? = nil
+            var coverFailed = false
+            switch cover {
             case .found(let data):
-                return ProductInfoResult(outcome: .found, name: "Buch", imageData: data, source: "DNB (Buchcover)")
+                coverData = data
             case .notFound:
                 break
             case .failed:
+                coverFailed = true
                 sawNetworkError = true
+            }
+            if meta.networkError {
+                sawNetworkError = true
+            }
+
+            if coverData != nil || meta.title != nil || meta.euros != nil {
+                return ProductInfoResult(
+                    outcome: .found,
+                    name: meta.title ?? "Buch",
+                    imageData: coverData,
+                    source: "DNB",
+                    imageFailed: coverFailed,
+                    priceEuros: meta.euros,
+                    metaFailed: meta.networkError
+                )
             }
         }
 
@@ -95,8 +122,16 @@ final class EANLookupService: Sendable {
                                  name: nil, imageData: nil, source: nil)
     }
 
-    /// Sucht einen EUR-Preis bei Open Prices.
+    /// Erkennt ISBN-13 (Bücher beginnen mit 978 oder 979).
+    static func isISBN(_ ean: String) -> Bool {
+        return ean.count == 13 && (ean.hasPrefix("978") || ean.hasPrefix("979"))
+    }
+
+    /// Sucht einen EUR-Preis bei Open Prices (für Bücher kommt der Preis direkt aus DNB SRU).
     func fetchPrice(ean: String) async -> PriceResult {
+        if EANLookupService.isISBN(ean) {
+            return PriceResult(euros: nil, networkError: false)
+        }
         guard let url = URL(string: "https://prices.openfoodfacts.org/api/v1/prices?product_code=\(ean)&size=100") else {
             return PriceResult(euros: nil, networkError: false)
         }
@@ -202,6 +237,62 @@ final class EANLookupService: Sendable {
         }
     }
 
+    private struct DNBBookMetadata: Sendable {
+        var title: String?
+        var euros: Int?
+        var networkError: Bool
+    }
+
+    /// Holt Buchtitel (MARC 245$a) und deutschen Buchpreis (MARC 020$c) aus der
+    /// offenen DNB-SRU-Schnittstelle (MARC21-XML).
+    private func fetchDNBMetadata(isbn: String) async -> DNBBookMetadata {
+        let urlString = "https://services.dnb.de/sru/dnb?version=1.1&operation=searchRetrieve&query=num%3D\(isbn)&recordSchema=MARC21-xml&maximumRecords=1"
+        guard let url = URL(string: urlString) else {
+            return DNBBookMetadata(title: nil, euros: nil, networkError: false)
+        }
+        do {
+            let (data, response) = try await session.data(for: request(url))
+            guard let http = response as? HTTPURLResponse else {
+                return DNBBookMetadata(title: nil, euros: nil, networkError: true)
+            }
+            guard http.statusCode == 200 else {
+                return DNBBookMetadata(title: nil, euros: nil, networkError: http.statusCode >= 500)
+            }
+            let parsed = DNBMarXMLParser.parse(data: data)
+            let euros = EANLookupService.parseDNBPrice(from: parsed.priceStrings)
+            return DNBBookMetadata(title: parsed.title, euros: euros, networkError: false)
+        } catch {
+            return DNBBookMetadata(title: nil, euros: nil, networkError: true)
+        }
+    }
+
+    /// Liest aus MARC-020$c-Texten (z. B. "Festeinband : EUR 19.99 (DE), EUR 20.60 (AT)")
+    /// bevorzugt den deutschen EUR-Preis, rundet auf ganze Euro (1–99 €).
+    static func parseDNBPrice(from strings: [String]) -> Int? {
+        let patterns = [
+            "EUR\\s*([0-9]+(?:[.,][0-9]{1,2})?)\\s*\\(DE\\)",
+            "EUR\\s*([0-9]+(?:[.,][0-9]{1,2})?)"
+        ]
+        for pattern in patterns {
+            guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else {
+                continue
+            }
+            for text in strings {
+                let range = NSRange(text.startIndex..<text.endIndex, in: text)
+                if let match = regex.firstMatch(in: text, options: [], range: range),
+                   match.numberOfRanges >= 2,
+                   let valueRange = Range(match.range(at: 1), in: text) {
+                    let normalized = String(text[valueRange]).replacingOccurrences(of: ",", with: ".")
+                    if let value = Double(normalized), value >= 0.2, value <= 200.0 {
+                        let rounded = Int(value.rounded(.toNearestOrAwayFromZero))
+                        return min(max(rounded, 1), 99)
+                    }
+                }
+            }
+        }
+        return nil
+    }
+
     private func downloadImage(from url: URL) async -> Data? {
         do {
             let (data, response) = try await session.data(for: request(url))
@@ -305,4 +396,67 @@ struct OpenPriceItem: Decodable, Sendable {
     let price: Double?
     let currency: String?
     let date: String?
+}
+
+// MARK: - DNB MARC21-XML-Parser
+
+private final class DNBMarXMLParser: NSObject, XMLParserDelegate {
+    private var currentTag: String? = nil
+    private var currentCode: String? = nil
+    private var buffer = ""
+    private(set) var title: String? = nil
+    private(set) var priceStrings: [String] = []
+
+    static func parse(data: Data) -> (title: String?, priceStrings: [String]) {
+        let delegate = DNBMarXMLParser()
+        let parser = XMLParser(data: data)
+        parser.delegate = delegate
+        parser.parse()
+        return (delegate.title, delegate.priceStrings)
+    }
+
+    func parser(_ parser: XMLParser,
+                didStartElement elementName: String,
+                namespaceURI: String?,
+                qualifiedName qName: String?,
+                attributes attributeDict: [String: String] = [:]) {
+        if elementName == "datafield" || elementName.hasSuffix(":datafield") {
+            currentTag = attributeDict["tag"]
+        } else if elementName == "subfield" || elementName.hasSuffix(":subfield") {
+            currentCode = attributeDict["code"]
+            buffer = ""
+        }
+    }
+
+    func parser(_ parser: XMLParser, foundCharacters string: String) {
+        if currentCode != nil {
+            buffer += string
+        }
+    }
+
+    func parser(_ parser: XMLParser,
+                didEndElement elementName: String,
+                namespaceURI: String?,
+                qualifiedName qName: String?) {
+        if elementName == "subfield" || elementName.hasSuffix(":subfield") {
+            let text = buffer.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !text.isEmpty {
+                if currentTag == "245" && currentCode == "a" && title == nil {
+                    var cleaned = text.precomposedStringWithCanonicalMapping
+                    while cleaned.hasSuffix("/") || cleaned.hasSuffix(":") || cleaned.hasSuffix(" ") {
+                        cleaned.removeLast()
+                    }
+                    if !cleaned.isEmpty {
+                        title = cleaned
+                    }
+                } else if currentTag == "020" && currentCode == "c" {
+                    priceStrings.append(text.precomposedStringWithCanonicalMapping)
+                }
+            }
+            currentCode = nil
+            buffer = ""
+        } else if elementName == "datafield" || elementName.hasSuffix(":datafield") {
+            currentTag = nil
+        }
+    }
 }

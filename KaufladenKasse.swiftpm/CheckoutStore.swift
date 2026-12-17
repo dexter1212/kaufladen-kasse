@@ -103,10 +103,11 @@ final class CheckoutStore: ObservableObject {
             if learned.status == .notFound, Date().timeIntervalSince(learned.updatedAt) > 7 * 24 * 3600 {
                 refresh = true
             }
-            // Bücher ohne Cover: noch einmal versuchen (z. B. wenn sie vor der DNB-Anbindung gelernt wurden).
-            let isBook = ean.count == 13 && (ean.hasPrefix("978") || ean.hasPrefix("979"))
-            if isBook, learned.imageFile == nil {
-                refresh = true
+            // Bücher ohne Cover oder noch ohne DNB-Preis/Titel (z. B. vorher mit Ersatzpreis gecacht): nachladen.
+            if EANLookupService.isISBN(ean) {
+                if learned.imageFile == nil || (!learned.priceIsCustom && learned.source != "DNB") {
+                    refresh = true
+                }
             }
             if refresh {
                 startLookup(ean, showLoading: false)
@@ -192,15 +193,17 @@ final class CheckoutStore: ObservableObject {
             break
         }
 
-        if let euros = price.euros, !learned.priceIsCustom {
+        let fetchedEuros = info.priceEuros ?? price.euros
+        if let euros = fetchedEuros, !learned.priceIsCustom {
             learned.price = euros
             learned.priceFromOpenPrices = true
         }
 
         // Später erneut versuchen, wenn etwas wegen Netzwerk fehlte.
-        var infoIncomplete = info.outcome == .networkError
+        let infoIncomplete = info.outcome == .networkError
             || (info.outcome == .found && info.imageFailed && learned.imageFile == nil)
-        let priceIncomplete = price.euros == nil && price.networkError && !learned.priceFromOpenPrices
+            || (info.outcome == .found && info.metaFailed && !learned.priceFromOpenPrices)
+        let priceIncomplete = fetchedEuros == nil && price.networkError && !learned.priceFromOpenPrices
         learned.needsRefresh = infoIncomplete || priceIncomplete
         learned.updatedAt = Date()
 
