@@ -90,7 +90,14 @@ struct CategoryTileView: View {
     let height: CGFloat
 
     var body: some View {
-        let unit = max(min(width, height), 40)
+        let safeW: CGFloat = max(width, 40)
+        let safeH: CGFloat = max(height, 40)
+        let unit: CGFloat = min(safeW, safeH)
+        let emojiSize: CGFloat = min(safeW * 0.22, safeH * 0.30)
+        let titleSize: CGFloat = max(min(unit * 0.18, 32), 16)
+        let vSpacing: CGFloat = max(unit * 0.05, 4)
+        let emojiSpacing: CGFloat = max(unit * 0.04, 3)
+
         ZStack {
             RoundedRectangle(cornerRadius: 26, style: .continuous)
                 .fill(
@@ -100,17 +107,25 @@ struct CategoryTileView: View {
                         endPoint: .bottomTrailing
                     )
                 )
-            VStack(spacing: unit * 0.04) {
-                Text(category.emojis.first ?? "🛒")
-                    .font(.system(size: unit * 0.46))
-                HStack(spacing: unit * 0.06) {
-                    ForEach(Array(category.emojis.dropFirst().enumerated()), id: \.offset) { item in
+            VStack(spacing: vSpacing) {
+                HStack(spacing: emojiSpacing) {
+                    ForEach(Array(category.emojis.enumerated()), id: \.offset) { item in
                         Text(item.element)
-                            .font(.system(size: unit * 0.28))
+                            .font(.system(size: emojiSize))
                     }
                 }
+                .shadow(color: Color.black.opacity(0.15), radius: 2, x: 0, y: 2)
+
+                Text(category.name)
+                    .font(.system(size: titleSize, weight: .heavy, design: .rounded))
+                    .foregroundStyle(.white)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(category.name.contains(" ") ? 2 : 1)
+                    .minimumScaleFactor(0.65)
+                    .shadow(color: Color.black.opacity(0.28), radius: 2, x: 0, y: 1)
+                    .padding(.horizontal, 10)
             }
-            .shadow(color: Color.black.opacity(0.15), radius: 2, x: 0, y: 2)
+            .padding(.vertical, 6)
         }
         .frame(width: max(width, 0), height: max(height, 0))
         .overlay(
@@ -144,12 +159,14 @@ struct CategoryProductsView: View {
                     .frame(width: 64, height: 64)
                     .shadow(color: Color.black.opacity(0.15), radius: 3, x: 0, y: 2)
 
-                    HStack(spacing: 6) {
-                        ForEach(Array(category.emojis.enumerated()), id: \.offset) { item in
-                            Text(item.element)
-                                .font(.system(size: 38))
-                        }
-                    }
+                    Text(category.symbol)
+                        .font(.system(size: 38))
+                    Text(category.name)
+                        .font(.system(size: 30, weight: .heavy, design: .rounded))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                        .shadow(color: Color.black.opacity(0.22), radius: 2, x: 0, y: 1)
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 10)
@@ -197,8 +214,11 @@ struct CategoryProductTileView: View {
                 .font(.system(size: 34, weight: .heavy, design: .rounded))
                 .foregroundStyle(.primary)
             Text(product.name)
-                .font(.system(size: 13, weight: .medium, design: .rounded))
-                .foregroundStyle(.secondary)
+                .font(.system(size: 16, weight: .bold, design: .rounded))
+                .foregroundStyle(.primary.opacity(0.85))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+                .padding(.horizontal, 6)
         }
         .padding(.vertical, 10)
         .frame(maxWidth: .infinity)

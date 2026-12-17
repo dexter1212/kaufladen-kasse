@@ -171,7 +171,6 @@ struct CartRowView: View {
 
 struct CartListView: View {
     @ObservedObject var store: CheckoutStore
-    @ObservedObject var announcer: PAAnnouncer
 
     var body: some View {
         ZStack {
@@ -206,19 +205,6 @@ struct CartListView: View {
                 }
             }
         }
-        .overlay(alignment: .bottomTrailing) {
-            VStack(alignment: .trailing, spacing: 4) {
-                if !announcer.debugText.isEmpty {
-                    // Kleine Diagnosezeile für Erwachsene
-                    Text(announcer.debugText)
-                        .font(.system(size: 12, design: .monospaced))
-                        .foregroundStyle(Color.gray.opacity(0.8))
-                }
-                // Nur für Erwachsene: Durchsage live oder nach dem Loslassen
-                AnnounceModeToggle(announcer: announcer)
-            }
-            .padding(10)
-        }
         .overlay(alignment: .bottomLeading) {
             if store.lastCode.isEmpty {
                 // Vor dem ersten Scan: unsichtbare Ecke, 2 Sekunden gedrückt halten für die Eltern-Ansicht.
@@ -233,7 +219,7 @@ struct CartListView: View {
                 // 2 Sekunden gedrückt halten öffnet die Eltern-Ansicht (gelernte Produkte).
                 Text("⌨︎ \(store.lastCode)")
                     .font(.system(size: 13, design: .monospaced))
-                    .foregroundStyle(Color.gray.opacity(0.7))
+                    .foregroundStyle(Color.gray.opacity(0.55))
                     .padding(10)
                     .contentShape(Rectangle())
                     .onLongPressGesture(minimumDuration: 2) {

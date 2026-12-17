@@ -22,6 +22,7 @@ struct ContentView: View {
                 }
                 FeedbackOverlay(store: store)
                 MicDeniedOverlay(announcer: announcer)
+                SpeakArrowOverlay(announcer: announcer)
                 VStack {
                     LookupLoadingBadge(store: store)
                     Spacer()
@@ -67,7 +68,7 @@ struct ContentView: View {
     private func landscapeLayout(width: CGFloat) -> some View {
         HStack(spacing: 16) {
             VStack(spacing: 12) {
-                CartListView(store: store, announcer: announcer)
+                CartListView(store: store)
                 TotalBarView(store: store, announcer: announcer, showCamera: $showCamera)
             }
             .frame(maxWidth: .infinity)
@@ -82,7 +83,7 @@ struct ContentView: View {
         VStack(spacing: 12) {
             ProductGridView(store: store)
                 .frame(height: height * 0.34)
-            CartListView(store: store, announcer: announcer)
+            CartListView(store: store)
             TotalBarView(store: store, announcer: announcer, showCamera: $showCamera)
         }
         .padding(16)
