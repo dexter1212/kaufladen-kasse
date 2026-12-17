@@ -285,6 +285,17 @@ final class CheckoutStore: ObservableObject {
         play(1057)
     }
 
+    /// Entfernt eine Zeile komplett aus der Liste (nach dem Rauswischen).
+    func remove(_ line: CartLine) {
+        withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) {
+            lines.removeAll { $0.id == line.id }
+            if highlightedID == line.id {
+                highlightedID = nil
+            }
+        }
+        play(1155)
+    }
+
     /// "Neuer Kunde": alles löschen.
     func newCustomer() {
         withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) {

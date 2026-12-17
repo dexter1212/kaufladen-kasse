@@ -81,6 +81,9 @@ enum Catalog {
     ]
 
     static func product(forBarcode code: String) -> Product? {
-        return products.first(where: { $0.barcode == code })
+        if let demo = products.first(where: { $0.barcode == code }) {
+            return demo
+        }
+        return categoryProducts.first(where: { $0.barcode == code })
     }
 }

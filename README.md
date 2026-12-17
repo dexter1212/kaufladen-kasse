@@ -148,6 +148,13 @@ wieder freigegeben und auf "Umgebung" zurückgesetzt. Kamera-Scan, Piepser und d
 
 - **Bücher (ISBN-13, beginnt mit 978 oder 979):** Das Cover wird zuerst bei der Deutschen Nationalbibliothek geladen (portal.dnb.de), der Name ist "Buch", der Preis der Ersatzpreis (1–9 €) bzw. ein Open-Prices-Preis.
 
+## Kategorien und Wisch-Löschen
+
+- Der Produktbereich zeigt zuerst **6 Kategorie-Kacheln** mit eigener Farbe: Obst (Gelb-Orange), Gemüse (Grün), Backwaren (Braun), Fisch & Fleisch (Korallrot), Süßwaren (Pink/Lila), Getränke (Blau). Querformat 2 × 3, Hochformat 3 × 2.
+- Antippen öffnet im selben Bereich die Artikel der Kategorie (6–8 Stück, ganze Euro). Die große Leiste oben mit Pfeil ← und Kategorie-Emojis führt zurück. Die Kassenliste bleibt sichtbar.
+- Die Demo-Etiketten `100001`–`100012` funktionieren weiter; Ei, Käse und Pizza sind nur per Etikett buchbar. Die Kategorien und Artikel stehen in `Categories.swift`, die Ansicht in `CategoriesView.swift`.
+- **Wisch-Löschen:** Eine Zeile in der Kassenliste nach links oder rechts wischen (roter Hintergrund mit 🗑️) entfernt den ganzen Eintrag. Kurzes Wischen springt zurück. Senkrechtes Wischen scrollt die Liste weiter.
+
 ## Scanner einrichten (HID-Modus)
 
 1. Der Scanner muss im **HID-/Tastaturmodus** ("Bluetooth HID", "Keyboard Mode", "iOS-kompatibel") laufen. Das ist bei den meisten günstigen Modellen der Standard. Der Scanner tippt dann den Code wie eine Tastatur ein und schickt **Enter** hinterher. Falls er im SPP-Modus (serielle Verbindung) steht, funktioniert er am iPad nicht. In der Anleitung des Scanners steht, wie man per Setup-Barcode umschaltet.

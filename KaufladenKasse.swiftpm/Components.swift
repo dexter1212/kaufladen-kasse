@@ -191,7 +191,9 @@ struct CartListView: View {
                 ScrollView {
                     LazyVStack(spacing: 12) {
                         ForEach(store.lines) { line in
-                            CartRowView(line: line, highlighted: store.highlightedID == line.id)
+                            SwipeToDeleteRow(onDelete: { store.remove(line) }) {
+                                CartRowView(line: line, highlighted: store.highlightedID == line.id)
+                            }
                                 .transition(
                                     .asymmetric(
                                         insertion: .move(edge: .top).combined(with: .opacity),
@@ -364,7 +366,7 @@ struct TotalBarView: View {
     }
 }
 
-// MARK: - Produktkacheln zum Testen ohne Scanner
+// MARK: - Produktkacheln (Baustein; die Auswahl läuft jetzt über Kategorien, siehe CategoriesView.swift)
 
 struct ProductTileView: View {
     let product: Product
@@ -389,33 +391,6 @@ struct ProductTileView: View {
             RoundedRectangle(cornerRadius: 26, style: .continuous)
                 .strokeBorder(product.tileColor.opacity(0.6), lineWidth: 3)
         )
-    }
-}
-
-struct ProductGridView: View {
-    @ObservedObject var store: CheckoutStore
-
-    private let columns = [GridItem(.adaptive(minimum: 120), spacing: 12)]
-
-    var body: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 30, style: .continuous)
-                .fill(Color.white.opacity(0.55))
-            ScrollView {
-                LazyVGrid(columns: columns, spacing: 12) {
-                    ForEach(Catalog.products) { product in
-                        Button {
-                            store.add(product)
-                        } label: {
-                            ProductTileView(product: product)
-                        }
-                        .buttonStyle(BounceButtonStyle())
-                        .accessibilityLabel("\(product.name), \(product.price) Euro")
-                    }
-                }
-                .padding(12)
-            }
-        }
     }
 }
 
