@@ -31,8 +31,9 @@ struct PriceResult: Sendable {
 
 /// Holt Produktname, Produktbild und Preis zu einer EAN aus dem Internet.
 ///
-/// Reihenfolge für Name/Bild: Open Food Facts → Open Beauty Facts → Open Products Facts.
-/// Preis: Open Prices (Median der plausiblen EUR-Preise).
+/// Reihenfolge für Name/Bild: Bücher (978/979) bei der DNB, sonst
+/// Open Food Facts → Open Beauty Facts → Open Products Facts → Hugendubel → Alternate.
+/// Preis: deutscher Buchpreis (DNB), Shop-Preis (Hugendubel/Alternate) oder Open Prices (Median der plausiblen EUR-Preise).
 final class EANLookupService: Sendable {
     static let userAgent = "KaufladenKasse/0.2 (iPad; Swift Playgrounds; privater Kaufladen)"
 
@@ -116,6 +117,16 @@ final class EANLookupService: Sendable {
                     imageFailed = (data == nil)
                 }
                 return ProductInfoResult(outcome: .found, name: name, imageData: data, source: source.name, imageFailed: imageFailed)
+            }
+        }
+        // Nicht-ISBN-EANs (Brettspiele, Non-Food): erst Hugendubel, dann Alternate als Reserve.
+        if !EANLookupService.isISBN(ean) {
+            let shop = await fetchShopProduct(ean: ean)
+            if shop.outcome == .found {
+                return shop
+            }
+            if shop.outcome == .networkError {
+                sawNetworkError = true
             }
         }
         return ProductInfoResult(outcome: sawNetworkError ? .networkError : .notFound,
@@ -308,6 +319,215 @@ final class EANLookupService: Sendable {
         request.setValue(EANLookupService.userAgent, forHTTPHeaderField: "User-Agent")
         request.timeoutInterval = 6
         return request
+    }
+
+    // MARK: - Shops für Brettspiele und Non-Food (Hugendubel, Alternate)
+
+    private enum ShopLookup {
+        case found(name: String?, price: Int?, imageURL: URL?)
+        case notFound
+        case failed
+    }
+
+    /// Hugendubel-Suche, danach Alternate als Reserve.
+    private func fetchShopProduct(ean: String) async -> ProductInfoResult {
+        var sawNetworkError = false
+        for sourceName in ["Hugendubel", "Alternate"] {
+            let result = sourceName == "Hugendubel"
+                ? await queryHugendubel(ean: ean)
+                : await queryAlternate(ean: ean)
+            switch result {
+            case .notFound:
+                continue
+            case .failed:
+                sawNetworkError = true
+                continue
+            case .found(let name, let price, let imageURL):
+                var data: Data? = nil
+                var imageFailed = false
+                if let imageURL = imageURL {
+                    data = await downloadImage(from: imageURL)
+                    imageFailed = (data == nil)
+                }
+                return ProductInfoResult(outcome: .found, name: name, imageData: data, source: sourceName,
+                                         imageFailed: imageFailed, priceEuros: price)
+            }
+        }
+        return ProductInfoResult(outcome: sawNetworkError ? .networkError : .notFound,
+                                 name: nil, imageData: nil, source: nil)
+    }
+
+    /// Lädt eine HTML-Seite. 404 gilt als "nicht gefunden".
+    private func fetchHTML(_ urlString: String) async -> (html: String?, failed: Bool) {
+        guard let url = URL(string: urlString) else { return (nil, true) }
+        var req = request(url)
+        req.setValue("text/html,application/xhtml+xml", forHTTPHeaderField: "Accept")
+        req.setValue("de-DE,de;q=0.9", forHTTPHeaderField: "Accept-Language")
+        do {
+            let (data, response) = try await session.data(for: req)
+            guard let http = response as? HTTPURLResponse else { return (nil, true) }
+            if http.statusCode == 404 { return (nil, false) }
+            guard http.statusCode == 200 else { return (nil, true) }
+            let html = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1)
+            guard let html = html else { return (nil, true) }
+            return (html, false)
+        } catch {
+            return (nil, true)
+        }
+    }
+
+    private func queryHugendubel(ean: String) async -> ShopLookup {
+        let page = await fetchHTML("https://www.hugendubel.de/de/search?q=\(ean)")
+        if page.failed { return .failed }
+        guard let html = page.html else { return .notFound }
+
+        let marker = "class=\"search-item article-item\""
+        let starts = EANLookupService.ranges(of: marker, in: html).map { $0.lowerBound }
+        guard let first = starts.first else { return .notFound }
+        let end = starts.count > 1 ? starts[1] : html.endIndex
+        let item = String(html[first..<end])
+
+        // Nur übernehmen, wenn es genau einen Treffer gibt oder die EAN im Treffer steht.
+        let hits = EANLookupService.firstMatch(#"(\d+)<!-- --> Treffer"#, in: html, group: 1).flatMap { Int($0) }
+        let single = starts.count == 1 && (hits == nil || hits == 1)
+        guard single || item.contains(ean) else { return .notFound }
+
+        var name: String? = nil
+        if let raw = EANLookupService.firstMatch(#"<div class="title">(.*?)</div>"#, in: item, group: 1) {
+            name = EANLookupService.clean(EANLookupService.decodeHTMLEntities(raw))
+        }
+
+        var priceText = EANLookupService.firstMatch(#"<span class="price price-reduced">(.*?)<"#, in: item, group: 1)
+        if priceText == nil {
+            priceText = EANLookupService.firstMatch(#"<span class="price price-default">(.*?)<"#, in: item, group: 1)
+        }
+        let price = EANLookupService.wholeEuros(fromPriceText: priceText)
+
+        var imageURL: URL? = nil
+        if let encoded = EANLookupService.firstMatch(#"url=(https%3A%2F%2Fmedia[^"&\s]+)"#, in: item, group: 1),
+           let decoded = encoded.removingPercentEncoding,
+           let url = URL(string: decoded), url.scheme == "https" {
+            imageURL = url
+        }
+
+        if name == nil && price == nil && imageURL == nil { return .notFound }
+        return .found(name: name, price: price, imageURL: imageURL)
+    }
+
+    private func queryAlternate(ean: String) async -> ShopLookup {
+        let page = await fetchHTML("https://www.alternate.de/listing.xhtml?q=\(ean)")
+        if page.failed { return .failed }
+        guard let html = page.html else { return .notFound }
+
+        let cards = EANLookupService.ranges(of: "productBox", in: html)
+        guard let firstCard = cards.first else { return .notFound }
+        // Die EAN steht bei Alternate nicht im Treffer selbst, daher nur bei genau einem Treffer.
+        let total = EANLookupService.firstMatch(#"von\s+(\d+)"#, in: html, group: 1).flatMap { Int($0) }
+        guard cards.count == 1 && (total == nil || total == 1) else { return .notFound }
+        let card = String(html[firstCard.lowerBound...])
+
+        var name: String? = nil
+        if let raw = EANLookupService.firstMatch(#"<div class="product-name font-weight-bold">(.*?)</div>"#, in: card, group: 1) {
+            let stripped = raw.replacingOccurrences(of: #"<[^>]+>"#, with: " ", options: .regularExpression)
+            let decoded = EANLookupService.decodeHTMLEntities(stripped)
+            name = EANLookupService.clean(decoded.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression))
+        }
+
+        // Aktueller Preis: <span class="price ">€ 23,99</span> (nicht der durchgestrichene UVP).
+        let priceText = EANLookupService.firstMatch(#"<span class="price[^"]*">\s*€\s*([\d.,]+)"#, in: card, group: 1)
+        let price = EANLookupService.wholeEuros(fromPriceText: priceText)
+
+        var imageURL: URL? = nil
+        if let path = EANLookupService.firstMatch(#"<img src="(/p/[^"]+)""#, in: card, group: 1) {
+            // Größere Variante (600x600) statt 200x200, falls vorhanden.
+            let bigger = path.replacingOccurrences(of: "/p/200x200/", with: "/p/600x600/")
+            imageURL = URL(string: "https://www.alternate.de" + bigger)
+        }
+
+        if name == nil && price == nil && imageURL == nil { return .notFound }
+        return .found(name: name, price: price, imageURL: imageURL)
+    }
+
+    // MARK: - HTML-Hilfen
+
+    static func ranges(of needle: String, in text: String) -> [Range<String.Index>] {
+        var result: [Range<String.Index>] = []
+        var searchStart = text.startIndex
+        while searchStart < text.endIndex,
+              let range = text.range(of: needle, range: searchStart..<text.endIndex) {
+            result.append(range)
+            searchStart = range.upperBound
+        }
+        return result
+    }
+
+    static func firstMatch(_ pattern: String, in text: String, group: Int) -> String? {
+        guard let regex = try? NSRegularExpression(pattern: pattern, options: [.dotMatchesLineSeparators]) else {
+            return nil
+        }
+        let full = NSRange(text.startIndex..<text.endIndex, in: text)
+        guard let match = regex.firstMatch(in: text, options: [], range: full),
+              match.numberOfRanges > group,
+              let range = Range(match.range(at: group), in: text) else {
+            return nil
+        }
+        return String(text[range])
+    }
+
+    /// "33,19 €" oder "1.299,00" → kaufmännisch gerundet, 1–99 €.
+    static func wholeEuros(fromPriceText text: String?) -> Int? {
+        guard let text = text else { return nil }
+        guard let numberText = firstMatch(#"(\d+(?:\.\d{3})*(?:,\d{1,2})?|\d+(?:\.\d{1,2})?)"#, in: text, group: 1) else {
+            return nil
+        }
+        var normalized = numberText
+        if normalized.contains(",") {
+            normalized = normalized.replacingOccurrences(of: ".", with: "")
+            normalized = normalized.replacingOccurrences(of: ",", with: ".")
+        }
+        guard let value = Double(normalized), value > 0, value <= 200 else { return nil }
+        let rounded = Int(value.rounded(.toNearestOrAwayFromZero))
+        return min(max(rounded, 1), 99)
+    }
+
+    /// Wandelt HTML-Entities um: &amp; &quot; &#39; &#xE4; &auml; &szlig; usw.
+    static func decodeHTMLEntities(_ text: String) -> String {
+        guard text.contains("&") else { return text }
+        let named: [String: String] = [
+            "amp": "&", "quot": "\"", "apos": "'", "lt": "<", "gt": ">", "nbsp": " ",
+            "auml": "ä", "ouml": "ö", "uuml": "ü", "Auml": "Ä", "Ouml": "Ö", "Uuml": "Ü",
+            "szlig": "ß", "euro": "€", "ndash": "–", "mdash": "—", "bdquo": "„", "ldquo": "“",
+            "rdquo": "”", "sbquo": "‚", "lsquo": "‘", "rsquo": "’", "hellip": "…", "shy": ""
+        ]
+        var result = ""
+        var index = text.startIndex
+        while index < text.endIndex {
+            let ch = text[index]
+            if ch == "&", let semi = text[index...].firstIndex(of: ";"),
+               text.distance(from: index, to: semi) <= 10 {
+                let entity = String(text[text.index(after: index)..<semi])
+                var replacement: String? = nil
+                if entity.hasPrefix("#x") || entity.hasPrefix("#X") {
+                    if let value = UInt32(entity.dropFirst(2), radix: 16), let scalar = Unicode.Scalar(value) {
+                        replacement = String(Character(scalar))
+                    }
+                } else if entity.hasPrefix("#") {
+                    if let value = UInt32(entity.dropFirst()), let scalar = Unicode.Scalar(value) {
+                        replacement = String(Character(scalar))
+                    }
+                } else {
+                    replacement = named[entity]
+                }
+                if let replacement = replacement {
+                    result += replacement
+                    index = text.index(after: semi)
+                    continue
+                }
+            }
+            result.append(ch)
+            index = text.index(after: index)
+        }
+        return result.precomposedStringWithCanonicalMapping
     }
 
     // MARK: - Auswertung

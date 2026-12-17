@@ -103,6 +103,14 @@ final class CheckoutStore: ObservableObject {
             if learned.status == .notFound, Date().timeIntervalSince(learned.updatedAt) > 7 * 24 * 3600 {
                 refresh = true
             }
+            // Leerer Ersatz-Eintrag ohne Bild und ohne echten Preis (z. B. Brettspiel, das früher
+            // online nicht gefunden wurde): beim nächsten Scan erneut nachladen (mit Pause).
+            // Ein von den Eltern selbst festgelegter Preis bleibt dabei immer erhalten.
+            if !EANLookupService.isISBN(ean), !learned.priceIsCustom,
+               learned.imageFile == nil, !learned.priceFromOpenPrices,
+               Date().timeIntervalSince(learned.updatedAt) > retryPause {
+                refresh = true
+            }
             // Bücher ohne Cover oder noch ohne DNB-Preis/Titel (z. B. vorher mit Ersatzpreis gecacht): nachladen.
             if EANLookupService.isISBN(ean) {
                 if learned.imageFile == nil || (!learned.priceIsCustom && learned.source != "DNB") {
@@ -158,9 +166,16 @@ final class CheckoutStore: ObservableObject {
         let generation = cacheGeneration
         Task { [weak self] in
             async let infoTask = service.fetchProductInfo(ean: ean)
-            async let priceTask = service.fetchPrice(ean: ean)
+            let priceTask = Task { await service.fetchPrice(ean: ean) }
             let info = await infoTask
-            let price = await priceTask
+            let price: PriceResult
+            if info.priceEuros != nil {
+                // DNB, Hugendubel oder Alternate haben schon einen Preis geliefert: Open Prices sparen.
+                priceTask.cancel()
+                price = PriceResult(euros: nil, networkError: false)
+            } else {
+                price = await priceTask.value
+            }
             // Ergebnisse immer auf dem Hauptthread in die Kasse übernehmen.
             DispatchQueue.main.async { [weak self] in
                 self?.finishLookup(ean, info: info, price: price, generation: generation)

@@ -139,7 +139,11 @@ struct LearnedProductRow: View {
         if item.priceIsCustom {
             parts.append("Preis selbst eingestellt")
         } else if item.priceFromOpenPrices {
-            parts.append(item.source == "DNB" ? "Preis: DNB" : "Preis: Open Prices")
+            if item.source == "DNB" || item.source == "Hugendubel" || item.source == "Alternate" {
+                parts.append("Preis: \(item.source)")
+            } else {
+                parts.append("Preis: Open Prices")
+            }
         } else {
             parts.append("Preis: Ersatzwert")
         }
