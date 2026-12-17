@@ -4,13 +4,16 @@ import UIKit
 /// Fängt die Eingabe eines Bluetooth-Barcode-Scanners ab (Tastatur-/HID-Modus).
 ///
 /// Der Scanner "tippt" den Code und schickt danach Enter. Diese unsichtbare
-/// UIKit-View ist First Responder und sammelt die Zeichen in `pressesBegan`
-/// ein, bis Enter kommt. Weil sie kein Texteingabefeld ist, erscheint
-/// niemals die Bildschirmtastatur.
+/// View ist First Responder und nimmt die Zeichen über UIKeyInput.insertText
+/// entgegen, bis Enter kommt. Unter iPadOS 18 / Swift Playgrounds bekommen
+/// einfache UIViews ohne UIKeyInput oft keine Hardware-Tastatur-Eingaben,
+/// deshalb ist die View ein echtes Texteingabe-Ziel. Die Bildschirmtastatur
+/// und die Shortcut-Leiste werden durch eine leere inputView und leere
+/// Button-Gruppen unterdrückt.
 struct ScannerCapture: UIViewRepresentable {
     var onScan: (String) -> Void
-    /// Solange z. B. die Kamera-Ansicht offen ist, holt sich die View den
-    /// Fokus nicht zurück.
+    /// Solange z. B. die Kamera-Ansicht oder die Eltern-Ansicht offen ist,
+    /// holt sich die View den Fokus nicht zurück.
     var paused: Bool = false
 
     func makeUIView(context: Context) -> ScannerCaptureView {
@@ -29,12 +32,14 @@ struct ScannerCapture: UIViewRepresentable {
     }
 }
 
-final class ScannerCaptureView: UIView {
+final class ScannerCaptureView: UIView, UIKeyInput {
     var onScan: ((String) -> Void)?
 
     private var buffer = ""
     private var lastKeyTime = Date.distantPast
     private var keepAliveTimer: Timer?
+    /// Leere Eingabe-Ansicht: verhindert, dass die Bildschirmtastatur erscheint.
+    private let emptyInputView = UIView(frame: .zero)
 
     var isPaused = false {
         didSet {
@@ -55,9 +60,24 @@ final class ScannerCaptureView: UIView {
 
     override var canBecomeFirstResponder: Bool { return true }
 
+    override var inputView: UIView? { return emptyInputView }
+
+    // MARK: UITextInputTraits (keine Autokorrektur o. Ä. durch das System)
+
+    var autocorrectionType: UITextAutocorrectionType = .no
+    var spellCheckingType: UITextSpellCheckingType = .no
+    var autocapitalizationType: UITextAutocapitalizationType = .none
+    var smartQuotesType: UITextSmartQuotesType = .no
+    var smartDashesType: UITextSmartDashesType = .no
+    var smartInsertDeleteType: UITextSmartInsertDeleteType = .no
+    var keyboardType: UIKeyboardType = .asciiCapable
+
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = .clear
+        isUserInteractionEnabled = true
+        inputAssistantItem.leadingBarButtonGroups = []
+        inputAssistantItem.trailingBarButtonGroups = []
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(appBecameActive),
@@ -75,12 +95,21 @@ final class ScannerCaptureView: UIView {
         NotificationCenter.default.removeObserver(self)
     }
 
+    /// Touches gehen immer an die SwiftUI-Oberfläche darunter.
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        return nil
+    }
+
     override func didMoveToWindow() {
         super.didMoveToWindow()
         keepAliveTimer?.invalidate()
         keepAliveTimer = nil
         if window != nil {
             claimFocus()
+            // SwiftUI kann beim ersten Layout den Fokus wieder wegnehmen.
+            DispatchQueue.main.async { [weak self] in
+                self?.claimFocus()
+            }
             // Holt sich den Fokus zurück, falls er mal verloren geht.
             keepAliveTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { [weak self] _ in
                 self?.claimFocus()
@@ -98,6 +127,31 @@ final class ScannerCaptureView: UIView {
         }
     }
 
+    // MARK: UIKeyInput
+
+    var hasText: Bool { return !buffer.isEmpty }
+
+    /// Hier kommen die Zeichen des Scanners (und einer Hardware-Tastatur) an.
+    func insertText(_ text: String) {
+        for character in text {
+            if character == "\n" || character == "\r" || character == "\t" || character.isNewline {
+                finishCode()
+            } else {
+                append(String(character))
+            }
+        }
+    }
+
+    func deleteBackward() {
+        if !buffer.isEmpty {
+            buffer.removeLast()
+        }
+    }
+
+    // MARK: Hardware-Tasten
+
+    /// Nur Enter/Tab werden hier abgefangen. Alle anderen Tasten gehen an
+    /// super, damit sie über insertText ankommen (keine doppelte Erfassung).
     override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         var unhandled = Set<UIPress>()
         for press in presses {
@@ -109,12 +163,7 @@ final class ScannerCaptureView: UIView {
             case .keyboardReturnOrEnter, .keypadEnter, .keyboardTab:
                 finishCode()
             default:
-                let chars = key.characters
-                if chars.isEmpty || key.modifierFlags.contains(.command) || key.modifierFlags.contains(.control) {
-                    unhandled.insert(press)
-                } else {
-                    append(chars)
-                }
+                unhandled.insert(press)
             }
         }
         if !unhandled.isEmpty {
@@ -128,7 +177,7 @@ final class ScannerCaptureView: UIView {
             buffer = ""
         }
         lastKeyTime = now
-        buffer += chars.filter { !$0.isNewline }
+        buffer += chars
     }
 
     private func finishCode() {

@@ -146,6 +146,8 @@ wieder freigegeben und auf "Umgebung" zurückgesetzt. Kamera-Scan, Piepser und d
 - **Für Eltern:** Unten links in der Artikelliste 2 Sekunden auf die kleine Code-Anzeige drücken (vor dem ersten Scan auf die leere Ecke unten links). Dort lassen sich Preise gelernter Produkte mit − / + ändern und alle gelernten Produkte samt Bildern löschen.
 - Ungültige oder unbekannte Codes, die keine gültige EAN sind, zeigen weiterhin das ❓.
 
+- **Bücher (ISBN-13, beginnt mit 978 oder 979):** Das Cover wird zuerst bei der Deutschen Nationalbibliothek geladen (portal.dnb.de), der Name ist "Buch", der Preis der Ersatzpreis (1–9 €) bzw. ein Open-Prices-Preis.
+
 ## Scanner einrichten (HID-Modus)
 
 1. Der Scanner muss im **HID-/Tastaturmodus** ("Bluetooth HID", "Keyboard Mode", "iOS-kompatibel") laufen. Das ist bei den meisten günstigen Modellen der Standard. Der Scanner tippt dann den Code wie eine Tastatur ein und schickt **Enter** hinterher. Falls er im SPP-Modus (serielle Verbindung) steht, funktioniert er am iPad nicht. In der Anleitung des Scanners steht, wie man per Setup-Barcode umschaltet.

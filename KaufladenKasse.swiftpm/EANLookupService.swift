@@ -59,6 +59,20 @@ final class EANLookupService: Sendable {
     /// Sucht Name und Bild. Lädt das Bild gleich mit herunter.
     func fetchProductInfo(ean: String) async -> ProductInfoResult {
         var sawNetworkError = false
+
+        // Bücher (ISBN-13 beginnt mit 978 oder 979): zuerst das Cover bei der
+        // Deutschen Nationalbibliothek holen.
+        if ean.count == 13 && (ean.hasPrefix("978") || ean.hasPrefix("979")) {
+            switch await fetchDNBCover(isbn: ean) {
+            case .found(let data):
+                return ProductInfoResult(outcome: .found, name: "Buch", imageData: data, source: "DNB (Buchcover)")
+            case .notFound:
+                break
+            case .failed:
+                sawNetworkError = true
+            }
+        }
+
         for source in sources {
             switch await query(source: source, ean: ean) {
             case .notFound:
@@ -157,6 +171,32 @@ final class EANLookupService: Sendable {
             return .found(name: name, imageURL: imageURL)
         } catch is DecodingError {
             return .notFound
+        } catch {
+            return .failed
+        }
+    }
+
+    private enum CoverResult {
+        case found(Data)
+        case notFound
+        case failed
+    }
+
+    /// Cover von portal.dnb.de. Ohne Cover antwortet der Server mit 404.
+    private func fetchDNBCover(isbn: String) async -> CoverResult {
+        guard let url = URL(string: "https://portal.dnb.de/opac/mvb/cover?isbn=\(isbn)") else {
+            return .failed
+        }
+        do {
+            let (data, response) = try await session.data(for: request(url))
+            guard let http = response as? HTTPURLResponse else { return .failed }
+            if http.statusCode == 404 {
+                return .notFound
+            }
+            guard http.statusCode == 200 else { return .failed }
+            // Nur echte Bilder übernehmen (kein Platzhalter/HTML).
+            guard let jpeg = EANLookupService.normalizedJPEG(from: data) else { return .notFound }
+            return .found(jpeg)
         } catch {
             return .failed
         }

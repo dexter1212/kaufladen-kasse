@@ -103,6 +103,11 @@ final class CheckoutStore: ObservableObject {
             if learned.status == .notFound, Date().timeIntervalSince(learned.updatedAt) > 7 * 24 * 3600 {
                 refresh = true
             }
+            // Bücher ohne Cover: noch einmal versuchen (z. B. wenn sie vor der DNB-Anbindung gelernt wurden).
+            let isBook = ean.count == 13 && (ean.hasPrefix("978") || ean.hasPrefix("979"))
+            if isBook, learned.imageFile == nil {
+                refresh = true
+            }
             if refresh {
                 startLookup(ean, showLoading: false)
             }

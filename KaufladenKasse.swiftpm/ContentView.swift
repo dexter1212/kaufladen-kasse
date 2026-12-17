@@ -33,8 +33,11 @@ struct ContentView: View {
                 onScan: { code in
                     store.handleScan(code)
                 },
-                paused: showCamera
+                paused: showCamera || store.showParentView
             )
+            .frame(width: 1, height: 1)
+            .opacity(0.01)
+            .allowsHitTesting(false)
         )
         .sheet(isPresented: $store.showParentView) {
             ParentProductsView(store: store)
