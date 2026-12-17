@@ -150,7 +150,7 @@ wieder freigegeben und auf "Umgebung" zurückgesetzt. Kamera-Scan, Piepser und d
 
 ## Kategorien und Wisch-Löschen
 
-- Der Produktbereich zeigt zuerst **6 Kategorie-Kacheln** mit eigener Farbe: Obst (Gelb-Orange), Gemüse (Grün), Backwaren (Braun), Tierprodukte (Korallrot), Süßwaren (Pink/Lila), Getränke (Blau). Immer 2 × 3 mit breiten Quer-Kacheln (großes Icon links, Name rechts). Milch ist jetzt bei Tierprodukte.
+- Der Produktbereich zeigt zuerst **6 Kategorie-Kacheln** mit eigener Farbe: Obst (Gelb-Orange), Gemüse (Grün), Backwaren (Braun), Tierprodukte (Korallrot), Süßwaren (Pink/Lila), Getränke (Blau). Immer 2 × 3 mit breiten Kacheln (drei große Icons nebeneinander, Name darunter). Milch ist jetzt bei Tierprodukte.
 - Antippen öffnet im selben Bereich die Artikel der Kategorie (6–8 Stück, ganze Euro). Die große Leiste oben mit Pfeil ← und Kategorie-Emojis führt zurück. Die Kassenliste bleibt sichtbar.
 - Die Demo-Etiketten `100001`–`100012` funktionieren weiter; Ei, Käse und Pizza sind nur per Etikett buchbar. Die Kategorien und Artikel stehen in `Categories.swift`, die Ansicht in `CategoriesView.swift`.
 - **Wisch-Löschen:** Eine Zeile in der Kassenliste nach links oder rechts wischen (roter Hintergrund mit 🗑️) entfernt den ganzen Eintrag. Kurzes Wischen springt zurück. Senkrechtes Wischen scrollt die Liste weiter.

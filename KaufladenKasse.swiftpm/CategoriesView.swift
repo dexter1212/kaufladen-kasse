@@ -93,10 +93,11 @@ struct CategoryTileView: View {
     var body: some View {
         let safeW: CGFloat = max(width, 40)
         let safeH: CGFloat = max(height, 40)
-        let iconSize: CGFloat = min(safeH * 0.56, safeW * 0.26)
-        let titleSize: CGFloat = min(safeH * 0.36, safeW * 0.15)
-        let smallEmojiSize: CGFloat = iconSize * 0.5
-        let hSpacing: CGFloat = max(safeW * 0.04, 6)
+        // Drei Emojis nebeneinander oben, darunter der Name über die volle Breite.
+        let iconSize: CGFloat = min(safeW * 0.24, safeH * 0.42)
+        let titleSize: CGFloat = min(safeH * 0.30, safeW * 0.17)
+        let emojiSpacing: CGFloat = max(safeW * 0.03, 4)
+        let vSpacing: CGFloat = max(safeH * 0.04, 2)
 
         ZStack {
             RoundedRectangle(cornerRadius: 26, style: .continuous)
@@ -107,30 +108,23 @@ struct CategoryTileView: View {
                         endPoint: .bottomTrailing
                     )
                 )
-            HStack(spacing: hSpacing) {
-                VStack(spacing: 0) {
-                    Text(category.emojis.first ?? "🛒")
-                        .font(.system(size: iconSize))
-                    if category.emojis.count > 1 && safeH > 90 {
-                        HStack(spacing: 2) {
-                            ForEach(Array(category.emojis.dropFirst().enumerated()), id: \.offset) { item in
-                                Text(item.element)
-                                    .font(.system(size: smallEmojiSize))
-                            }
-                        }
+            VStack(spacing: vSpacing) {
+                HStack(spacing: emojiSpacing) {
+                    ForEach(Array(category.emojis.prefix(3).enumerated()), id: \.offset) { item in
+                        Text(item.element)
+                            .font(.system(size: iconSize))
                     }
                 }
                 .shadow(color: Color.black.opacity(0.15), radius: 2, x: 0, y: 2)
-                .frame(width: safeW * 0.34)
 
                 Text(category.name)
                     .font(.system(size: titleSize, weight: .heavy, design: .rounded))
                     .foregroundStyle(.white)
-                    .multilineTextAlignment(.leading)
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.5)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
                     .shadow(color: Color.black.opacity(0.28), radius: 2, x: 0, y: 1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .frame(maxWidth: .infinity)
             }
             .padding(.horizontal, max(safeW * 0.04, 6))
             .padding(.vertical, 6)
