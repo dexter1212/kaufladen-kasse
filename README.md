@@ -32,6 +32,10 @@ KaufladenKasse.swiftpm/      Swift-Playgrounds-App (Ordner mit Endung .swiftpm)
   CheckoutStore.swift        Zustand: Liste, Summe, Töne, "Neuer Kunde"
   ScannerCapture.swift       Scanner-Eingabe (UIKit, unsichtbar)
   CameraScanner.swift        Kamera-Scan (AVFoundation) und Scan-Ansicht
+  EANCode.swift              EAN-13/EAN-8-Prüfung
+  EANLookupService.swift     Online-Abruf von Name, Bild und Preis
+  LearnedProductCache.swift  Speichert gelernte EAN-Produkte und Bilder
+  ParentProductsView.swift   Eltern-Ansicht: Preise anpassen, Cache löschen
   Durchsage.swift            Supermarkt-Durchsage (Mikrofon, Effekte, Gong)
   Product.swift              Artikel + Demo-Sortiment (Name, Barcode, Preis, Grafik)
 etiketten/
@@ -130,6 +134,17 @@ Tipps:
 
 Beim Drücken wird die Audio-Sitzung auf "Wiedergabe und Aufnahme" mit Lautsprecher-Ausgabe umgestellt (Bluetooth-A2DP erlaubt) und nach der Durchsage
 wieder freigegeben und auf "Umgebung" zurückgesetzt. Kamera-Scan, Piepser und der unsichtbare Bluetooth-Scanner sind davon nicht betroffen.
+
+## Echte Produkte per EAN (Produktbild und Preis aus dem Internet)
+
+- Gültige **EAN-13** und **EAN-8** (Prüfziffer stimmt; UPC-A mit 12 Ziffern wird mit führender 0 ergänzt) werden angenommen, egal ob per Bluetooth-Scanner oder Kamera. Die Demo-Codes `100001`–`100012` funktionieren unverändert sofort.
+- Beim ersten Scan einer neuen EAN wird der Artikel **sofort** mit einem stabilen Ersatzpreis (1–9 €, aus der EAN berechnet) und 🛍️/📦 gebucht. Oben erscheint kurz eine kleine Ladeanzeige (🛍️ + Kreisel). Der Scanner bleibt dabei frei.
+- Name und Bild werden der Reihe nach bei **Open Food Facts**, **Open Beauty Facts** und **Open Products Facts** gesucht (deutsches Frontbild bevorzugt). Der Preis kommt parallel von **Open Prices**: Median der plausiblen EUR-Preise (0,20–50 €), kaufmännisch gerundet, mindestens 1 €, höchstens 20 €. Gibt es keinen EUR-Preis oder antwortet Open Prices nicht, bleibt der Ersatzpreis.
+- Gelernte Produkte werden in `Documents/GelernteProdukte/produkte.json` gespeichert, die Bilder als JPEG in `Documents/GelernteProdukte/Bilder/`. Jeder weitere Scan ist dadurch sofort und funktioniert auch offline.
+- Unbekannte, aber gültige EANs werden mit 📦 und Ersatzpreis gebucht und als "nicht gefunden" gespeichert (nach 7 Tagen wird erneut nachgesehen). Bei Netzwerkfehlern wird nichts dauerhaft als "nicht gefunden" gespeichert; beim nächsten Scan (frühestens nach 20 s) wird erneut geladen.
+- Zeitlimits: 6 s pro Anfrage, 10 s pro Download.
+- **Für Eltern:** Unten links in der Artikelliste 2 Sekunden auf die kleine Code-Anzeige drücken (vor dem ersten Scan auf die leere Ecke unten links). Dort lassen sich Preise gelernter Produkte mit − / + ändern und alle gelernten Produkte samt Bildern löschen.
+- Ungültige oder unbekannte Codes, die keine gültige EAN sind, zeigen weiterhin das ❓.
 
 ## Scanner einrichten (HID-Modus)
 

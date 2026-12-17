@@ -22,6 +22,10 @@ struct ContentView: View {
                 }
                 FeedbackOverlay(store: store)
                 MicDeniedOverlay(announcer: announcer)
+                VStack {
+                    LookupLoadingBadge(store: store)
+                    Spacer()
+                }
             }
         }
         .background(
@@ -32,6 +36,9 @@ struct ContentView: View {
                 paused: showCamera
             )
         )
+        .sheet(isPresented: $store.showParentView) {
+            ParentProductsView(store: store)
+        }
         .fullScreenCover(isPresented: $showCamera) {
             CameraScanView(store: store)
         }

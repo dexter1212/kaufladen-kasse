@@ -13,8 +13,10 @@ struct Product: Identifiable {
     let emoji: String
     let tileColor: Color
     let imageName: String?
+    /// Dateiname eines heruntergeladenen Produktbildes (gelernte EAN-Produkte).
+    var localImageFile: String? = nil
 
-    init(name: String, barcode: String, price: Int, emoji: String, tileColor: Color, imageName: String? = nil) {
+    init(name: String, barcode: String, price: Int, emoji: String, tileColor: Color, imageName: String? = nil, localImageFile: String? = nil) {
         self.id = barcode
         self.name = name
         self.barcode = barcode
@@ -22,6 +24,22 @@ struct Product: Identifiable {
         self.emoji = emoji
         self.tileColor = tileColor
         self.imageName = imageName
+        self.localImageFile = localImageFile
+    }
+
+    /// Baut einen Kassen-Artikel aus einem gelernten EAN-Produkt.
+    static func fromLearned(_ learned: LearnedProduct) -> Product {
+        let colors: [Color] = [.toyRed, .toyOrange, .toyYellow, .toyGreen, .toyBlue, .toyPurple, .toyPink, .toyBrown, .toyTeal]
+        let color = colors[EAN.colorIndex(for: learned.ean) % colors.count]
+        let emoji = learned.status == .found ? "🛍️" : "📦"
+        return Product(
+            name: learned.name,
+            barcode: learned.ean,
+            price: max(learned.price, 1),
+            emoji: emoji,
+            tileColor: color,
+            localImageFile: learned.imageFile
+        )
     }
 }
 

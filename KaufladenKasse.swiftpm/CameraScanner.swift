@@ -235,8 +235,13 @@ struct CameraScanView: View {
     @StateObject private var camera = CameraScannerModel()
     @Environment(\.dismiss) private var dismiss
 
-    /// Zuletzt per Kamera erkannter Artikel (als Rückmeldung im Bild).
-    @State private var lastProduct: Product? = nil
+    /// Zuletzt per Kamera gescannter Code (Rückmeldung kommt aus dem aktuellen Stand der Kasse).
+    @State private var lastScannedCode: String? = nil
+
+    private var lastProduct: Product? {
+        guard let code = lastScannedCode else { return nil }
+        return store.knownProduct(for: code)
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -264,6 +269,12 @@ struct CameraScanView: View {
                 }
 
                 FeedbackOverlay(store: store)
+
+                VStack {
+                    LookupLoadingBadge(store: store)
+                    Spacer()
+                }
+                .allowsHitTesting(false)
             }
         }
         .statusBarHidden(true)
@@ -271,11 +282,11 @@ struct CameraScanView: View {
         .onAppear {
             camera.onCode = { [weak store] code in
                 guard let store = store else { return }
-                lastProduct = Catalog.product(forBarcode: code)
                 store.handleScan(code)
+                lastScannedCode = code
             }
-            camera.isKnown = { code in
-                Catalog.product(forBarcode: code) != nil
+            camera.isKnown = { [weak store] code in
+                store?.isKnownCode(code) ?? true
             }
             camera.start()
         }
@@ -292,7 +303,7 @@ struct CameraScanView: View {
                 // Kamera wechseln (nur Symbol)
                 Button {
                     camera.switchCamera()
-                    lastProduct = nil
+                    lastScannedCode = nil
                 } label: {
                     Text("🔄")
                         .font(.system(size: 52))

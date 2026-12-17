@@ -1,8 +1,9 @@
 import SwiftUI
 import AudioToolbox
+import UIKit
 
 struct CartLine: Identifiable {
-    let product: Product
+    var product: Product
     var quantity: Int
 
     var id: String { product.id }
@@ -19,6 +20,23 @@ final class CheckoutStore: ObservableObject {
     @Published private(set) var showUnknown = false
     @Published private(set) var showGoodbye = false
     @Published var soundOn = true
+    /// Eltern-Ansicht (gelernte EAN-Produkte, Preise anpassen).
+    @Published var showParentView = false
+    /// EANs, die gerade zum ersten Mal im Internet gesucht werden (für die Ladeanzeige).
+    @Published private(set) var loadingEANs: Set<String> = []
+    /// Gelernte EAN-Produkte (für die Eltern-Ansicht).
+    @Published private(set) var learnedProducts: [LearnedProduct] = []
+
+    private let cache = LearnedProductCache.shared
+    private let lookupService = EANLookupService()
+    /// Ergebnisse, die bei Netzwerkfehlern nur für diese Sitzung gelten (nicht gespeichert).
+    private var sessionProducts: [String: LearnedProduct] = [:]
+    private var lookupsInFlight: Set<String> = []
+    /// Letzter Versuch pro EAN, damit bei fehlendem Internet nicht jeder Scan neu wartet.
+    private var lastAttempt: [String: Date] = [:]
+    private let retryPause: TimeInterval = 20
+    /// Wird beim Zurücksetzen erhöht; Ergebnisse älterer Abrufe werden dann verworfen.
+    private var cacheGeneration = 0
 
     private var highlightWork: DispatchWorkItem?
     private var unknownWork: DispatchWorkItem?
@@ -37,9 +55,208 @@ final class CheckoutStore: ObservableObject {
         lastCode = code
         if let product = Catalog.product(forBarcode: code) {
             add(product)
-        } else {
-            reportUnknown()
+            return
         }
+        if let ean = EAN.normalizedValidCode(code) {
+            handleEAN(ean)
+            return
+        }
+        reportUnknown()
+    }
+
+    /// true, wenn der Code ein Demo-Artikel oder eine gültige EAN ist (für den grünen Blitz der Kamera).
+    func isKnownCode(_ rawCode: String) -> Bool {
+        let code = rawCode.trimmingCharacters(in: .whitespacesAndNewlines)
+        if Catalog.product(forBarcode: code) != nil { return true }
+        return EAN.normalizedValidCode(code) != nil
+    }
+
+    /// Artikel zu einem Code, falls bekannt (Demo-Artikel oder bereits gelerntes EAN-Produkt).
+    func knownProduct(for rawCode: String) -> Product? {
+        let code = rawCode.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let product = Catalog.product(forBarcode: code) { return product }
+        guard let ean = EAN.normalizedValidCode(code) else { return nil }
+        if let learned = cache.product(for: ean) ?? sessionProducts[ean] {
+            return Product.fromLearned(learned)
+        }
+        if let line = lines.first(where: { $0.product.barcode == ean }) {
+            return line.product
+        }
+        if lookupsInFlight.contains(ean) {
+            return Product.fromLearned(placeholder(for: ean))
+        }
+        return nil
+    }
+
+    /// Aktueller Stand eines Artikels (z. B. wenn Bild oder Preis inzwischen geladen wurden).
+    func currentProduct(for product: Product) -> Product {
+        return knownProduct(for: product.barcode) ?? product
+    }
+
+    // MARK: EAN-Produkte aus dem Internet
+
+    private func handleEAN(_ ean: String) {
+        if let learned = cache.product(for: ean) {
+            // Schon gelernt: sofort und ohne Internet.
+            add(Product.fromLearned(learned))
+            var refresh = learned.needsRefresh
+            if learned.status == .notFound, Date().timeIntervalSince(learned.updatedAt) > 7 * 24 * 3600 {
+                refresh = true
+            }
+            if refresh {
+                startLookup(ean, showLoading: false)
+            }
+            return
+        }
+        if let session = sessionProducts[ean] {
+            add(Product.fromLearned(session))
+            startLookup(ean, showLoading: false)
+            return
+        }
+        if lookupsInFlight.contains(ean) {
+            // Wird schon geladen: trotzdem sofort buchen.
+            add(Product.fromLearned(placeholder(for: ean)))
+            return
+        }
+        // Neu: sofort mit stabilem Ersatzpreis buchen, Bild/Preis kommen gleich nach.
+        add(Product.fromLearned(placeholder(for: ean)))
+        startLookup(ean, showLoading: true)
+    }
+
+    private func placeholder(for ean: String) -> LearnedProduct {
+        return LearnedProduct(
+            ean: ean,
+            name: "Artikel",
+            price: EAN.fallbackPrice(for: ean),
+            priceIsCustom: false,
+            priceFromOpenPrices: false,
+            imageFile: nil,
+            source: "",
+            status: .offline,
+            needsRefresh: true,
+            updatedAt: Date()
+        )
+    }
+
+    private func startLookup(_ ean: String, showLoading: Bool) {
+        guard !lookupsInFlight.contains(ean) else { return }
+        if !showLoading, let last = lastAttempt[ean], Date().timeIntervalSince(last) < retryPause {
+            return
+        }
+        lookupsInFlight.insert(ean)
+        lastAttempt[ean] = Date()
+        if showLoading {
+            loadingEANs.insert(ean)
+        }
+        let service = lookupService
+        let generation = cacheGeneration
+        Task { [weak self] in
+            async let infoTask = service.fetchProductInfo(ean: ean)
+            async let priceTask = service.fetchPrice(ean: ean)
+            let info = await infoTask
+            let price = await priceTask
+            // Ergebnisse immer auf dem Hauptthread in die Kasse übernehmen.
+            DispatchQueue.main.async { [weak self] in
+                self?.finishLookup(ean, info: info, price: price, generation: generation)
+            }
+        }
+    }
+
+    private func finishLookup(_ ean: String, info: ProductInfoResult, price: PriceResult, generation: Int) {
+        guard generation == cacheGeneration else { return }
+        lookupsInFlight.remove(ean)
+        loadingEANs.remove(ean)
+
+        let previous = cache.product(for: ean) ?? sessionProducts[ean]
+        var learned = previous ?? placeholder(for: ean)
+
+        switch info.outcome {
+        case .found:
+            learned.status = .found
+            if let name = info.name { learned.name = name }
+            learned.source = info.source ?? learned.source
+            if let data = info.imageData, let file = cache.saveImage(data, for: ean) {
+                learned.imageFile = file
+            }
+        case .notFound:
+            if learned.status != .found {
+                learned.status = .notFound
+                learned.source = "nicht gefunden"
+            }
+        case .networkError:
+            break
+        }
+
+        if let euros = price.euros, !learned.priceIsCustom {
+            learned.price = euros
+            learned.priceFromOpenPrices = true
+        }
+
+        // Später erneut versuchen, wenn etwas wegen Netzwerk fehlte.
+        var infoIncomplete = info.outcome == .networkError
+            || (info.outcome == .found && info.imageFailed && learned.imageFile == nil)
+        let priceIncomplete = price.euros == nil && price.networkError && !learned.priceFromOpenPrices
+        learned.needsRefresh = infoIncomplete || priceIncomplete
+        learned.updatedAt = Date()
+
+        if learned.status == .offline && learned.needsRefresh {
+            // Netzwerkfehler: nur für diese Sitzung merken, nicht dauerhaft speichern.
+            sessionProducts[ean] = learned
+        } else {
+            sessionProducts[ean] = nil
+            cache.store(learned)
+            learnedProducts = cache.sortedProducts
+        }
+        refreshCartLines()
+    }
+
+    /// Übernimmt neue Bilder/Preise in bereits gebuchte Zeilen.
+    private func refreshCartLines() {
+        for index in lines.indices {
+            let barcode = lines[index].product.barcode
+            if let learned = cache.product(for: barcode) ?? sessionProducts[barcode] {
+                lines[index].product = Product.fromLearned(learned)
+            }
+        }
+    }
+
+    // MARK: Für Eltern
+
+    func loadLearnedProducts() {
+        learnedProducts = cache.sortedProducts
+    }
+
+    func learnedImage(_ product: LearnedProduct) -> UIImage? {
+        guard let file = product.imageFile else { return nil }
+        return cache.image(named: file)
+    }
+
+    func cachedImage(named fileName: String) -> UIImage? {
+        return cache.image(named: fileName)
+    }
+
+    /// Eltern legen den Preis selbst fest (ganze Euro, mindestens 1).
+    func setCustomPrice(_ price: Int, for ean: String) {
+        guard var learned = cache.product(for: ean) ?? sessionProducts[ean] else { return }
+        learned.price = min(max(price, 1), 99)
+        learned.priceIsCustom = true
+        learned.updatedAt = Date()
+        sessionProducts[ean] = nil
+        cache.store(learned)
+        learnedProducts = cache.sortedProducts
+        refreshCartLines()
+    }
+
+    /// Löscht alle gelernten EAN-Produkte samt Bildern.
+    func resetLearnedProducts() {
+        cacheGeneration += 1
+        lookupsInFlight = []
+        loadingEANs = []
+        cache.removeAll()
+        sessionProducts = [:]
+        lastAttempt = [:]
+        learnedProducts = []
+        lines.removeAll { EAN.normalizedValidCode($0.product.barcode) != nil }
     }
 
     /// Fügt einen Artikel hinzu (Scan oder Tippen auf die Kachel).

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // MARK: - Grafik eines Artikels
 
@@ -22,6 +23,18 @@ struct ProductArtwork: View {
                     .resizable()
                     .scaledToFit()
                     .padding(size * 0.1)
+            } else if let file = product.localImageFile,
+                      let uiImage = LearnedImageLoader.image(named: file) {
+                // Heruntergeladenes Produktbild auf weißem, abgerundetem Feld.
+                RoundedRectangle(cornerRadius: size * 0.2, style: .continuous)
+                    .fill(Color.white)
+                    .padding(size * 0.06)
+                Image(uiImage: uiImage)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+                    .clipShape(RoundedRectangle(cornerRadius: size * 0.14, style: .continuous))
+                    .padding(size * 0.11)
             } else {
                 Text(product.emoji)
                     .font(.system(size: size * 0.58))
@@ -30,6 +43,45 @@ struct ProductArtwork: View {
         .frame(width: size, height: size)
         .shadow(color: product.tileColor.opacity(0.35), radius: 4, x: 0, y: 3)
         .accessibilityHidden(true)
+    }
+}
+
+/// Lädt gelernte Produktbilder aus dem Cache-Ordner (mit kleinem Speicher-Cache).
+enum LearnedImageLoader {
+    private static let cache = LearnedProductCache.shared
+
+    static func image(named fileName: String) -> UIImage? {
+        return cache.image(named: fileName)
+    }
+}
+
+// MARK: - Ladeanzeige beim ersten Online-Abruf
+
+struct LookupLoadingBadge: View {
+    @ObservedObject var store: CheckoutStore
+
+    var body: some View {
+        ZStack {
+            if !store.loadingEANs.isEmpty {
+                HStack(spacing: 12) {
+                    Text("🛍️")
+                        .font(.system(size: 40))
+                    ProgressView()
+                        .progressViewStyle(.circular)
+                        .scaleEffect(1.6)
+                        .frame(width: 44, height: 44)
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 10)
+                .background(Capsule().fill(Color.white.opacity(0.92)))
+                .shadow(color: Color.black.opacity(0.15), radius: 5, x: 0, y: 3)
+                .padding(.top, 34)
+                .transition(.move(edge: .top).combined(with: .opacity))
+                .accessibilityLabel("Produkt wird geladen")
+            }
+        }
+        .animation(.spring(response: 0.35, dampingFraction: 0.8), value: store.loadingEANs.isEmpty)
+        .allowsHitTesting(false)
     }
 }
 
@@ -166,12 +218,25 @@ struct CartListView: View {
             .padding(10)
         }
         .overlay(alignment: .bottomLeading) {
-            if !store.lastCode.isEmpty {
+            if store.lastCode.isEmpty {
+                // Vor dem ersten Scan: unsichtbare Ecke, 2 Sekunden gedrückt halten für die Eltern-Ansicht.
+                Color.clear
+                    .frame(width: 70, height: 44)
+                    .contentShape(Rectangle())
+                    .onLongPressGesture(minimumDuration: 2) {
+                        store.showParentView = true
+                    }
+            } else {
                 // Kleine Hilfe für Erwachsene: zuletzt empfangener Scanner-Code.
+                // 2 Sekunden gedrückt halten öffnet die Eltern-Ansicht (gelernte Produkte).
                 Text("⌨︎ \(store.lastCode)")
                     .font(.system(size: 13, design: .monospaced))
                     .foregroundStyle(Color.gray.opacity(0.7))
                     .padding(10)
+                    .contentShape(Rectangle())
+                    .onLongPressGesture(minimumDuration: 2) {
+                        store.showParentView = true
+                    }
             }
         }
     }
