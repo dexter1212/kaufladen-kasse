@@ -47,19 +47,20 @@ struct ProductGridView: View {
     }
 }
 
-/// 6 Kategorie-Kacheln: 2 Spalten × 3 Reihen im Querformat, 3 × 2 im Hochformat.
+/// 6 Kategorie-Kacheln quer: immer 2 Spalten × 3 Reihen mit breiten Kacheln,
+/// großes Icon links, großer fetter Kategoriename rechts.
 struct CategoryOverviewView: View {
     let landscape: Bool
     let onSelect: (ProductCategory) -> Void
 
     var body: some View {
-        let columnCount = landscape ? 2 : 3
-        let rowCount = landscape ? 3 : 2
+        let columnCount = 2
+        let rowCount = 3
         GeometryReader { geo in
             let spacing: CGFloat = 12
             let padding: CGFloat = 12
-            let tileWidth = (geo.size.width - padding * 2 - spacing * CGFloat(columnCount - 1)) / CGFloat(columnCount)
-            let tileHeight = (geo.size.height - padding * 2 - spacing * CGFloat(rowCount - 1)) / CGFloat(rowCount)
+            let tileWidth: CGFloat = (geo.size.width - padding * 2 - spacing * CGFloat(columnCount - 1)) / CGFloat(columnCount)
+            let tileHeight: CGFloat = (geo.size.height - padding * 2 - spacing * CGFloat(rowCount - 1)) / CGFloat(rowCount)
             VStack(spacing: spacing) {
                 ForEach(0..<rowCount, id: \.self) { row in
                     HStack(spacing: spacing) {
@@ -92,11 +93,10 @@ struct CategoryTileView: View {
     var body: some View {
         let safeW: CGFloat = max(width, 40)
         let safeH: CGFloat = max(height, 40)
-        let unit: CGFloat = min(safeW, safeH)
-        let emojiSize: CGFloat = min(safeW * 0.22, safeH * 0.30)
-        let titleSize: CGFloat = max(min(unit * 0.18, 32), 16)
-        let vSpacing: CGFloat = max(unit * 0.05, 4)
-        let emojiSpacing: CGFloat = max(unit * 0.04, 3)
+        let iconSize: CGFloat = min(safeH * 0.56, safeW * 0.26)
+        let titleSize: CGFloat = min(safeH * 0.36, safeW * 0.15)
+        let smallEmojiSize: CGFloat = iconSize * 0.5
+        let hSpacing: CGFloat = max(safeW * 0.04, 6)
 
         ZStack {
             RoundedRectangle(cornerRadius: 26, style: .continuous)
@@ -107,24 +107,32 @@ struct CategoryTileView: View {
                         endPoint: .bottomTrailing
                     )
                 )
-            VStack(spacing: vSpacing) {
-                HStack(spacing: emojiSpacing) {
-                    ForEach(Array(category.emojis.enumerated()), id: \.offset) { item in
-                        Text(item.element)
-                            .font(.system(size: emojiSize))
+            HStack(spacing: hSpacing) {
+                VStack(spacing: 0) {
+                    Text(category.emojis.first ?? "🛒")
+                        .font(.system(size: iconSize))
+                    if category.emojis.count > 1 && safeH > 90 {
+                        HStack(spacing: 2) {
+                            ForEach(Array(category.emojis.dropFirst().enumerated()), id: \.offset) { item in
+                                Text(item.element)
+                                    .font(.system(size: smallEmojiSize))
+                            }
+                        }
                     }
                 }
                 .shadow(color: Color.black.opacity(0.15), radius: 2, x: 0, y: 2)
+                .frame(width: safeW * 0.34)
 
                 Text(category.name)
                     .font(.system(size: titleSize, weight: .heavy, design: .rounded))
                     .foregroundStyle(.white)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(category.name.contains(" ") ? 2 : 1)
-                    .minimumScaleFactor(0.65)
+                    .multilineTextAlignment(.leading)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.5)
                     .shadow(color: Color.black.opacity(0.28), radius: 2, x: 0, y: 1)
-                    .padding(.horizontal, 10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .padding(.horizontal, max(safeW * 0.04, 6))
             .padding(.vertical, 6)
         }
         .frame(width: max(width, 0), height: max(height, 0))

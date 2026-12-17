@@ -44,7 +44,8 @@ extension Catalog {
             Product(name: "Paprika", barcode: "200014", price: 2, emoji: "🫑", tileColor: .toyGreen),
             Product(name: "Kartoffel", barcode: "200015", price: 1, emoji: "🥔", tileColor: .toyBrown),
             Product(name: "Mais", barcode: "200016", price: 2, emoji: "🌽", tileColor: .toyYellow),
-            Product(name: "Salat", barcode: "200017", price: 2, emoji: "🥬", tileColor: .toyGreen)
+            Product(name: "Salat", barcode: "200017", price: 2, emoji: "🥬", tileColor: .toyGreen),
+            Product(name: "Zwiebel", barcode: "200018", price: 1, emoji: "🧅", tileColor: .toyBrown)
         ]),
         ProductCategory(id: "backwaren", name: "Backwaren", emojis: ["🥐", "🥖", "🥨"], color: .catBakery, products: [
             Product(name: "Brezel", barcode: "200021", price: 2, emoji: "🥨", tileColor: .toyBrown),
@@ -56,13 +57,17 @@ extension Catalog {
             Product(name: "Fladenbrot", barcode: "200026", price: 2, emoji: "🫓", tileColor: .toyBrown),
             Product(name: "Sandwich", barcode: "200027", price: 4, emoji: "🥪", tileColor: .toyOrange)
         ]),
-        ProductCategory(id: "fischfleisch", name: "Fisch & Fleisch", emojis: ["🐟", "🍗", "🥩"], color: .catMeat, products: [
+        ProductCategory(id: "tierprodukte", name: "Tierprodukte", emojis: ["🥚", "🧀", "🐟"], color: .catMeat, products: [
             Product(name: "Fisch", barcode: "200031", price: 5, emoji: "🐟", tileColor: .toyBlue),
             Product(name: "Hähnchenkeule", barcode: "200032", price: 4, emoji: "🍗", tileColor: .toyOrange),
             Product(name: "Steak", barcode: "200033", price: 7, emoji: "🥩", tileColor: .toyRed),
             Product(name: "Wurst", barcode: "200034", price: 3, emoji: "🌭", tileColor: .toyRed),
             Product(name: "Speck", barcode: "200035", price: 3, emoji: "🥓", tileColor: .toyPink),
-            Product(name: "Garnele", barcode: "200036", price: 6, emoji: "🦐", tileColor: .toyPink)
+            Product(name: "Garnele", barcode: "200036", price: 6, emoji: "🦐", tileColor: .toyPink),
+            Product(name: "Eier", barcode: "100004", price: 2, emoji: "🥚", tileColor: .toyBrown),
+            Product(name: "Milch", barcode: "100005", price: 2, emoji: "🥛", tileColor: .toyBlue),
+            Product(name: "Käse", barcode: "100010", price: 5, emoji: "🧀", tileColor: .toyYellow),
+            Product(name: "Frischwurst", barcode: "200037", price: 4, emoji: "🍖", tileColor: .toyRed)
         ]),
         ProductCategory(id: "suesswaren", name: "Süßwaren", emojis: ["🍪", "🍰", "🍩"], color: .catSweets, products: [
             Product(name: "Keks", barcode: "100006", price: 3, emoji: "🍪", tileColor: .toyBrown),
@@ -79,7 +84,6 @@ extension Catalog {
             Product(name: "Tee", barcode: "200052", price: 2, emoji: "🫖", tileColor: .toyTeal),
             Product(name: "Saft", barcode: "100009", price: 4, emoji: "🧃", tileColor: .toyGreen),
             Product(name: "Limo", barcode: "200053", price: 2, emoji: "🥤", tileColor: .toyRed),
-            Product(name: "Milch", barcode: "100005", price: 2, emoji: "🥛", tileColor: .toyBlue),
             Product(name: "Kakao", barcode: "200054", price: 3, emoji: "🧋", tileColor: .toyBrown),
             Product(name: "Fruchtdrink", barcode: "200055", price: 3, emoji: "🍹", tileColor: .toyOrange),
             Product(name: "Wasser", barcode: "200056", price: 1, emoji: "💧", tileColor: .toyBlue)
