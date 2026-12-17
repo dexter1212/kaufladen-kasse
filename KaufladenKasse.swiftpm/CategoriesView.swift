@@ -249,7 +249,7 @@ struct SwipeToDeleteRow<Content: View>: View {
                         .padding(.trailing, 28)
                 }
             }
-            .opacity(min(abs(offset) / 60, 1))
+            .opacity(min(Double(abs(offset)) / 60.0, 1.0))
 
             content
                 // Deckend hinterlegen, damit der rote Hintergrund nur beim Wischen sichtbar wird.
