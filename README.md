@@ -4,9 +4,9 @@ Eine kleine Kassen-App für einen **Spielzeug-Kaufladen** — gedacht für Kinde
 
 **Live-App (GitHub Pages):** https://dexter1212.github.io/kaufladen-kasse/
 
-Die aktuelle Version ist eine **offline-fähige Web-App (PWA)** in `docs/`. Sie lässt sich auf iPad und iPhone direkt in Safari über **Teilen → Zum Home-Bildschirm** wie eine normale App ablegen und funktioniert danach auch ohne WLAN.
+Die App ist eine **offline-fähige Web-App (PWA)** ohne Frameworks oder Build-Schritt. Auf iPad und iPhone lässt sie sich in Safari über **Teilen → Zum Home-Bildschirm** wie eine normale App ablegen und funktioniert danach auch ohne WLAN.
 
-## Was die Web-App kann
+## Was die App kann
 
 - **6 farbige Kategorien** (*Obst*, *Gemüse*, *Backwaren*, *Tierprodukte*, *Süßwaren*, *Getränke*) mit großen Icons und Kategorienamen zum Mitlernen.
 - **Bluetooth-Barcode-Scanner** (HID/Tastatur-Modus) ohne eingeblendete Bildschirmtastatur sowie **Kamera-Scan** (📷).
@@ -21,29 +21,22 @@ Die aktuelle Version ist eine **offline-fähige Web-App (PWA)** in `docs/`. Sie 
 ## Projektaufbau
 
 ```text
-docs/                        Aktuelle Web-App (PWA, GitHub Pages)
-  index.html                 Oberfläche
-  styles.css                 Layout & Dark-Theme (iPad / iPhone, Hoch- & Querformat)
-  app.js                     Kassenlogik, Scanner, EAN-Lookup, Web Audio, Eltern-Ansicht
-  sw.js                      Service Worker für Offline-Betrieb
-  manifest.webmanifest       PWA-Manifest (Home-Bildschirm-App)
-  vendor/zxing.min.js        Offline-Barcode-Erkennung für die Kamera
-
-etiketten/                   Barcode-Etiketten für eigene Spielzeug-Artikel
-  demo-etiketten.pdf         Druckvorlage (A4)
-  erzeuge_etiketten.py       PDF-Generator
-
-KaufladenKasse.swiftpm/      Frühere Swift-Playgrounds-App (iPadOS, SwiftUI)
-                             Noch als Archiv im Repo vorhanden, wird zugunsten
-                             der Web-App aktuell nicht weiterentwickelt.
+index.html                 Oberfläche
+styles.css                 Layout & Dark-Theme (iPad / iPhone, Hoch- & Querformat)
+app.js                     Kassenlogik, Scanner, EAN-Lookup, Web Audio, Eltern-Ansicht
+sw.js                      Service Worker für Offline-Betrieb
+manifest.webmanifest       PWA-Manifest (Home-Bildschirm-App)
+icon-180.png / 192 / 512   App-Icons
+vendor/zxing.min.js        Offline-Barcode-Erkennung für die Kamera
+etiketten/                 Druckvorlage & Generator für eigene Spielzeug-Barcode-Etiketten
 ```
 
 ## Lokal testen
 
-Im Ordner `docs/` einfach einen lokalen Webserver starten, z. B.:
+Einfach einen lokalen Webserver im Hauptverzeichnis starten, z. B.:
 
 ```bash
-python3 -m http.server 8080 --directory docs
+python3 -m http.server 8080
 ```
 
 Danach im Browser `http://localhost:8080` öffnen (für Kamera und Mikrofon braucht Safari auf iOS/iPadOS HTTPS, z. B. über GitHub Pages).
