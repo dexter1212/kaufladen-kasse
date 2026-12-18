@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Kasse">
+  <meta name="theme-color" content="#ff6161">
+  <title>Kaufladen-Kasse</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Markise oben -->
+    <header class="awning" aria-hidden="true"></header>
+
+    <!-- Hauptbereich: links Kassenbon + Summe, rechts Kategorien / Produkte -->
+    <main class="main-layout">
+      <section class="left-column">
+        <!-- Kassenliste -->
+        <div class="cart-card">
+          <div id="cart-empty" class="cart-empty">
+            <div class="cart-empty-emoji">🛒</div>
+            <div class="cart-empty-hint">📷 ➜ 🧾</div>
+          </div>
+          <div id="cart-list" class="cart-list hidden" aria-live="polite"></div>
+
+          <!-- Code-Anzeige unten links (2s gedrückt halten = Eltern-Ansicht) -->
+          <div id="parent-trigger" class="parent-trigger" title="2 Sekunden gedrückt halten für Eltern-Ansicht">
+            <span id="last-code-text"></span>
+          </div>
+        </div>
+
+        <!-- Summen- und Aktionsleiste -->
+        <div class="total-bar">
+          <button id="btn-pay" class="pay-btn" type="button" aria-label="Bezahlen">
+            <span class="pay-label">Bezahlen</span>
+            <span id="total-amount" class="pay-total">0&nbsp;€</span>
+          </button>
+
+          <div class="action-buttons">
+            <button id="btn-clear" class="icon-btn btn-clear" type="button" aria-label="Kasse leeren" title="Neuer Kunde / Leeren">
+              <span>👋</span>
+            </button>
+            <button id="btn-camera" class="icon-btn btn-camera" type="button" aria-label="Kamera-Scanner" title="Kamera-Scanner">
+              <span>📷</span>
+            </button>
+            <button id="btn-pa" class="icon-btn btn-pa" type="button" aria-label="Durchsage" title="Live-Durchsage">
+              <span>📢</span>
+            </button>
+            <button id="btn-sound" class="icon-btn btn-sound" type="button" aria-label="Ton an oder aus" title="Ton">
+              <span id="sound-icon">🔊</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section class="right-column">
+        <!-- 6 Kategorien (2x3 Quer-Kacheln) -->
+        <div id="categories-grid" class="categories-grid"></div>
+
+        <!-- Artikelansicht einer gewählten Kategorie -->
+        <div id="category-detail" class="category-detail hidden">
+          <button id="btn-back" class="category-back-bar" type="button">
+            <span class="back-arrow">⬅️</span>
+            <span id="cat-detail-emoji" class="back-emoji">🍎</span>
+            <span id="cat-detail-title" class="back-title">Obst</span>
+          </button>
+          <div id="products-grid" class="products-grid"></div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Lade-Badge bei Erst-Suche -->
+    <div id="loading-badge" class="loading-badge hidden" aria-hidden="true">
+      <span class="loading-emoji">🛍️</span>
+      <span class="spinner"></span>
+    </div>
+
+    <!-- Kurze fröhliche Rückmeldungen -->
+    <div id="feedback-overlay" class="feedback-overlay hidden" aria-hidden="true">
+      <div id="feedback-badge" class="feedback-badge"></div>
+    </div>
+
+    <!-- Sprech-Pfeil bei aktiver Live-Durchsage -->
+    <div id="speak-arrow-overlay" class="speak-arrow-overlay hidden" aria-hidden="true">
+      <div class="speak-arrow-box">
+        <div class="speak-arrow-circle">⬆️</div>
+        <div class="speak-mic-circle">🎤</div>
+      </div>
+    </div>
+
+    <!-- Kamera-Scanner-Modal -->
+    <div id="camera-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Kamera-Scanner">
+      <div class="camera-sheet">
+        <div class="camera-header">
+          <span class="camera-title">📷 Barcode scannen</span>
+          <button id="btn-camera-close" class="modal-close-btn" type="button" aria-label="Schließen">✕</button>
+        </div>
+        <div class="camera-stage">
+          <video id="camera-video" playsinline muted autoplay></video>
+          <div class="scan-reticle"></div>
+          <div id="camera-flash" class="camera-flash hidden"></div>
+          <div id="camera-status" class="camera-status hidden"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Eltern-Ansicht-Modal -->
+    <div id="parent-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Eltern-Ansicht">
+      <div class="parent-sheet">
+        <div class="parent-header">
+          <h2>Gelernte Produkte</h2>
+          <button id="btn-parent-close" class="modal-close-btn" type="button" aria-label="Fertig">Fertig</button>
+        </div>
+        <p class="parent-info">
+          Preise sind ganze Euro. Ein selbst eingestellter Preis wird nicht mehr automatisch überschrieben.<br>
+          Quellen: Open Food/Beauty/Products Facts, Open Prices, DNB-Buchcover.
+        </p>
+        <div id="parent-list" class="parent-list"></div>
+        <div class="parent-footer">
+          <button id="btn-reset-cache" class="danger-btn" type="button">🗑️ Cache leeren</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="./vendor/zxing.min.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
