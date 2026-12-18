@@ -125,10 +125,6 @@ html, body {
   line-height: 1;
 }
 
-.cart-empty-hint {
-  font-size: clamp(26px, 4vw, 40px);
-  opacity: 0.6;
-}
 
 .cart-list {
   flex: 1;
@@ -881,5 +877,44 @@ html, body {
 
   .cat-name {
     font-size: clamp(16px, 3.2vw, 24px);
+  }
+}
+
+/* Schmale Handys (iPhone): alles in einer Zeile, Bezahlen zweizeilig */
+@media (max-width: 560px) {
+  .total-bar {
+    height: 68px;
+    gap: 8px;
+  }
+
+  .pay-btn {
+    min-width: 0;
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    padding: 0 8px;
+    border-radius: 20px;
+  }
+
+  .pay-label {
+    font-size: 14px;
+    line-height: 1;
+  }
+
+  .pay-total {
+    font-size: 28px;
+    line-height: 1;
+    white-space: nowrap;
+  }
+
+  .action-buttons {
+    gap: 6px;
+    flex: 0 0 auto;
+  }
+
+  .icon-btn {
+    width: 50px;
+    font-size: 24px;
+    border-radius: 16px;
   }
 }
