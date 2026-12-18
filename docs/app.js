@@ -239,9 +239,9 @@
   // Realistische Ersatzpreise (ganze Euro) für Lebensmittel ohne echten Preis, nach Open-Food-Facts-Kategorie.
   const CATEGORY_PRICE_RULES = [
     { min: 4, max: 6, keys: ["coffee", "olive-oil", "spirit", "liqueur", "whisk", "vodka", "rum", "gin", "salmon", "smoked-fish", "seafood", "shrimp", "prawn", "beef", "steak"] },
-    { min: 3, max: 5, keys: ["cheese", "sausage", "ham", "salami", "charcuterie", "prepared-meat", "butter", "nut", "honey", "frozen", "pizza", "meal", "fish", "meat", "wine", "beer"] },
+    { min: 3, max: 5, keys: ["cheese", "sausage", "ham", "salami", "charcuterie", "prepared-meat", "butter", "nut", "honey", "frozen", "pizza", "meal", "fish", "meat", "wine"] },
     { min: 2, max: 4, keys: ["sauce", "ketchup", "mustard", "mayonnaise", "condiment", "spread", "breakfast-cereal", "muesli", "granola", "confectioner", "sweet", "candies", "chocolate", "cocoa", "biscuit", "cookie", "cake", "chip", "crisp", "snack", "canned", "preserve", "jam", "spice", "herb", "salt", "tea", "dessert", "ice-cream"] },
-    { min: 1, max: 3, keys: ["beverage", "drink", "water", "juice", "soda", "milk", "yogurt", "yoghurt", "dairies", "dairy", "bread", "bakery", "pastries", "pasta", "noodle", "rice", "flour", "cereal-grain", "fruit", "vegetable", "egg", "legume"] }
+    { min: 1, max: 3, keys: ["beverage", "drink", "beer", "water", "juice", "soda", "milk", "yogurt", "yoghurt", "dairies", "dairy", "bread", "bakery", "pastries", "pasta", "noodle", "rice", "flour", "cereal-grain", "fruit", "vegetable", "egg", "legume"] }
   ];
 
   function categoryFallbackPrice(code, product) {
@@ -249,7 +249,7 @@
     const tags = []
       .concat(Array.isArray(p.categories_tags) ? p.categories_tags : [])
       .concat([p.pnns_groups_2, p.pnns_groups_1].filter((x) => typeof x === "string"))
-      .map((t) => String(t).toLowerCase().replace(/^[a-z]{2}:/, "").replace(/[s_]+/g, "-"));
+      .map((t) => String(t).toLowerCase().replace(/^[a-z]{2}:/, "").replace(/[\s_]+/g, "-"));
     // Spezifischste Kategorie zuerst (OFF listet von allgemein nach speziell).
     for (let i = tags.length - 1; i >= 0; i--) {
       for (const rule of CATEGORY_PRICE_RULES) {
