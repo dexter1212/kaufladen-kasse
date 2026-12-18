@@ -230,7 +230,7 @@
   const STORAGE_KEY = "kaufladen_learned_v1";
   const RETRY_PAUSE_MS = 20000;
   // Wird erhöht, wenn neue Quellen dazukommen: ältere Cache-Einträge werden dann einmal neu nachgeschlagen.
-  const LOOKUP_VERSION = 2;
+  const LOOKUP_VERSION = 3;
 
   function loadCache() {
     try {
@@ -653,6 +653,8 @@
       const data = await res.json();
       const eurPrices = (data.items || [])
         .filter((it) => it && it.currency === "EUR" && typeof it.price === "number" && it.price > 0)
+        // Kilopreise (z. B. 18 €/kg Käse) sind keine Packungspreise.
+        .filter((it) => !it.price_per || String(it.price_per).toUpperCase() === "UNIT")
         .map((it) => it.price);
       return { euros: medianWholeEuro(eurPrices), networkError: false };
     } catch {
@@ -662,6 +664,8 @@
 
   function bookCoverCandidates(isbn) {
     return [
+      // AbeBooks: echte Cover als JPEG, 404 wenn kein Cover vorhanden, CORS erlaubt.
+      "https://pictures.abebooks.com/isbn/" + isbn + "-de.jpg",
       // DNB-Cover: liefert Browsern inzwischen oft eine Bot-Prüfseite statt des Bildes.
       "https://portal.dnb.de/opac/mvb/cover?isbn=" + isbn,
       // Open Library: 404, wenn kein Cover vorhanden ist.
@@ -670,24 +674,32 @@
   }
 
   async function fetchBookInfo(isbn) {
-    const [meta, cover] = await Promise.all([
-      fetchDNBMetadata(isbn),
-      firstLoadableImage(bookCoverCandidates(isbn))
+    // Hugendubel zuerst (nur wenn genau diese ISBN getroffen wurde), DNB SRU als Fallback/Ergänzung.
+    const [hug, meta] = await Promise.all([
+      fetchHugendubel(isbn),
+      fetchDNBMetadata(isbn)
     ]);
-    if (cover || meta.title || meta.euros != null) {
+    const hugFound = hug.outcome === "found";
+    const cover = await firstLoadableImage([
+      hugFound ? hug.imageUrl : null
+    ].concat(bookCoverCandidates(isbn)));
+
+    const title = (hugFound && hug.name) || meta.title;
+    const euros = (hugFound && hug.priceEuros != null) ? hug.priceEuros : meta.euros;
+    if (cover || title || euros != null) {
       return {
         outcome: "found",
-        name: meta.title || "Buch",
+        name: title || "Buch",
         imageUrl: cover,
-        source: "DNB",
-        priceEuros: meta.euros,
-        metaFailed: meta.networkError,
+        source: (hugFound && hug.priceEuros != null) ? "Hugendubel" : "DNB",
+        priceEuros: euros != null ? euros : null,
+        metaFailed: meta.networkError && euros == null,
         imageFailed: !cover && navigator.onLine === false
       };
     }
     const off = await fetchOpenFacts(isbn);
     if (off.outcome === "found") return off;
-    const netErr = meta.networkError || off.outcome === "networkError" || navigator.onLine === false;
+    const netErr = meta.networkError || hug.outcome === "networkError" || off.outcome === "networkError" || navigator.onLine === false;
     return { outcome: netErr ? "networkError" : "notFound", name: "Buch", imageUrl: null, source: null };
   }
 
@@ -712,7 +724,13 @@
           if (tag === "245" && code === "a" && !title && text) {
             title = text.replace(/\s*[/:=]\s*$/, "").trim() || null;
           }
-          if (tag === "020" && code === "c" && text) priceStrings.push(text);
+          if (tag === "020" && code === "c" && text) {
+            const ids = [...df.children]
+              .filter((x) => x.getAttribute("code") === "a" || x.getAttribute("code") === "9")
+              .map((x) => (x.textContent || "").replace(/[^0-9X]/gi, ""));
+            // Nur Preise, die zur gesuchten ISBN gehören (oder ohne ISBN-Angabe).
+            if (!ids.length || ids.includes(isbn) || ids.includes(isbn10From13(isbn))) priceStrings.push(text);
+          }
         }
       }
       return { title, euros: parseDNBPrice(priceStrings), networkError: false };
@@ -721,14 +739,32 @@
     }
   }
 
+  function isbn10From13(isbn13) {
+    if (!isbn13.startsWith("978")) return "";
+    const body = isbn13.slice(3, 12);
+    let sum = 0;
+    for (let i = 0; i < 9; i++) sum += (10 - i) * (body.charCodeAt(i) - 48);
+    const check = (11 - (sum % 11)) % 11;
+    return body + (check === 10 ? "X" : String(check));
+  }
+
   function parseDNBPrice(strings) {
-    const patterns = [/EUR\s*([0-9]+(?:[.,][0-9]{1,2})?)\s*\(DE\)/i, /EUR\s*([0-9]+(?:[.,][0-9]{1,2})?)/i];
-    for (const re of patterns) {
-      for (const text of strings) {
-        const m = re.exec(text);
-        if (!m) continue;
-        const value = parseFloat(m[1].replace(",", "."));
-        if (value >= 0.2 && value <= 200) return Math.min(Math.max(Math.round(value), 1), 99);
+    // 1. Deutscher Preis "EUR 19.99 (DE)"
+    for (const text of strings) {
+      const m = /EUR\s*([0-9]+(?:[.,][0-9]{1,2})?)\s*\(DE\)/i.exec(text);
+      if (m) {
+        const v = parseFloat(m[1].replace(",", "."));
+        if (v >= 0.2 && v <= 200) return Math.min(Math.max(Math.round(v), 1), 99);
+      }
+    }
+    // 2. EUR-Preis ohne Länderangabe, aber kein österreichischer/Schweizer Preis
+    for (const text of strings) {
+      const re = /EUR\s*([0-9]+(?:[.,][0-9]{1,2})?)\s*(\((?:AT|CH)\))?/gi;
+      let m;
+      while ((m = re.exec(text)) !== null) {
+        if (m[2]) continue;
+        const v = parseFloat(m[1].replace(",", "."));
+        if (v >= 0.2 && v <= 200) return Math.min(Math.max(Math.round(v), 1), 99);
       }
     }
     return null;
@@ -771,12 +807,40 @@
       idx = html.indexOf(marker, idx + marker.length);
     }
     if (!starts.length) return { outcome: "notFound" };
-    const item = html.slice(starts[0], starts.length > 1 ? starts[1] : html.length);
+    const blocks = starts.map((a, i) => html.slice(a, i + 1 < starts.length ? starts[i + 1] : html.length));
     const hitsM = /(\d+)<!-- --> Treffer/.exec(html);
     const hits = hitsM ? parseInt(hitsM[1], 10) : null;
-    const single = starts.length === 1 && (hits === null || hits === 1);
-    // Nur übernehmen, wenn es genau einen Treffer gibt oder die EAN im Treffer steht.
-    if (!single && !item.includes(ean)) return { outcome: "notFound" };
+    const isBook = EAN.isISBN(ean);
+
+    // Hugendubel korrigiert unbekannte ISBNs manchmal automatisch auf eine ANDERE ISBN
+    // ("wasCorrectedTo"). Dann gehört der Treffer nicht zum gescannten Buch.
+    const corrected = /"correctedQuery":"(\d+)"/.exec(html);
+    if (corrected && corrected[1] && corrected[1] !== ean) return { outcome: "notFound" };
+
+    let item = null;
+    if (isBook) {
+      // Bei Büchern zählt nur ein Treffer, in dem die ISBN selbst vorkommt (Link, Bild, Text).
+      // So wird nicht das eBook oder eine andere Ausgabe mit anderem Preis übernommen.
+      // ISBN muss im Link oder Cover-Bild des Treffers stehen, nicht bloß irgendwo im Seitenrest.
+      item = blocks.find((b) => {
+        const head = b.split('<div class="jumbotron')[0];
+        const urls = (head.match(/(?:href|src|srcSet)="[^"]*"/g) || []).join(" ");
+        return urls.includes(ean);
+      }) || null;
+    } else {
+      const single = blocks.length === 1 && (hits === null || hits === 1);
+      // Nur übernehmen, wenn es genau einen Treffer gibt oder die EAN im Treffer steht.
+      if (single || blocks[0].includes(ean)) item = blocks[0];
+    }
+    if (!item) return { outcome: "notFound" };
+
+    if (isBook) {
+      // Nur gedruckte Bücher, keine eBooks/Hörbuch-Downloads.
+      const hrefM = /href="\/de\/([^"/]+)\//.exec(item);
+      const typeM = /item-type[^>]*>([^<]*)</.exec(item);
+      const kind = ((hrefM && hrefM[1]) || "") + " " + ((typeM && typeM[1]) || "");
+      if (/ebook|hoerbuch|download/i.test(kind)) return { outcome: "notFound" };
+    }
 
     const titleM = /<div class="title">([\s\S]*?)<\/div>/.exec(item);
     const name = titleM ? decodeEntities(titleM[1]).replace(/\s+/g, " ").trim() || null : null;
