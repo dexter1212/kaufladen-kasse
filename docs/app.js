@@ -203,6 +203,10 @@
       return Number(this.stableHash(code) % 9n) + 1;
     },
 
+    rangePrice(code, min, max) {
+      return min + Number((this.stableHash(code) >> 16n) % BigInt(max - min + 1));
+    },
+
     colorIndex(code) {
       return Number((this.stableHash(code) >> 8n) % 9n);
     }
@@ -230,14 +234,49 @@
   const STORAGE_KEY = "kaufladen_learned_v1";
   const RETRY_PAUSE_MS = 20000;
   // Wird erhöht, wenn neue Quellen dazukommen: ältere Cache-Einträge werden dann einmal neu nachgeschlagen.
-  const LOOKUP_VERSION = 3;
+  const LOOKUP_VERSION = 4;
+
+  // Realistische Ersatzpreise (ganze Euro) für Lebensmittel ohne echten Preis, nach Open-Food-Facts-Kategorie.
+  const CATEGORY_PRICE_RULES = [
+    { min: 4, max: 6, keys: ["coffee", "olive-oil", "spirit", "liqueur", "whisk", "vodka", "rum", "gin", "salmon", "smoked-fish", "seafood", "shrimp", "prawn", "beef", "steak"] },
+    { min: 3, max: 5, keys: ["cheese", "sausage", "ham", "salami", "charcuterie", "prepared-meat", "butter", "nut", "honey", "frozen", "pizza", "meal", "fish", "meat", "wine", "beer"] },
+    { min: 2, max: 4, keys: ["sauce", "ketchup", "mustard", "mayonnaise", "condiment", "spread", "breakfast-cereal", "muesli", "granola", "confectioner", "sweet", "candies", "chocolate", "cocoa", "biscuit", "cookie", "cake", "chip", "crisp", "snack", "canned", "preserve", "jam", "spice", "herb", "salt", "tea", "dessert", "ice-cream"] },
+    { min: 1, max: 3, keys: ["beverage", "drink", "water", "juice", "soda", "milk", "yogurt", "yoghurt", "dairies", "dairy", "bread", "bakery", "pastries", "pasta", "noodle", "rice", "flour", "cereal-grain", "fruit", "vegetable", "egg", "legume"] }
+  ];
+
+  function categoryFallbackPrice(code, product) {
+    const p = product || {};
+    const tags = []
+      .concat(Array.isArray(p.categories_tags) ? p.categories_tags : [])
+      .concat([p.pnns_groups_2, p.pnns_groups_1].filter((x) => typeof x === "string"))
+      .map((t) => String(t).toLowerCase().replace(/^[a-z]{2}:/, "").replace(/[s_]+/g, "-"));
+    // Spezifischste Kategorie zuerst (OFF listet von allgemein nach speziell).
+    for (let i = tags.length - 1; i >= 0; i--) {
+      for (const rule of CATEGORY_PRICE_RULES) {
+        if (rule.keys.some((k) => tags[i].includes(k))) return EAN.rangePrice(code, rule.min, rule.max);
+      }
+    }
+    return EAN.rangePrice(code, 2, 4);
+  }
 
   function loadCache() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return {};
       const parsed = JSON.parse(raw);
-      return parsed && typeof parsed === "object" ? parsed : {};
+      if (!parsed || typeof parsed !== "object") return {};
+      // Einmalige Umstellung: alte automatische Ersatzpreise (1–9 €) von Lebensmitteln auf realistische Preise.
+      // Eltern-Preise und echte Online-Preise bleiben unberührt.
+      for (const ean of Object.keys(parsed)) {
+        const it = parsed[ean];
+        if (it && (it.lookupVersion || 1) < 4 && !it.priceIsCustom && !it.priceFromOpenPrices
+            && it.status === "found" && it.source === "Open Food Facts") {
+          it.price = categoryFallbackPrice(ean, null);
+          it.priceIsEstimate = true;
+          it.needsRefresh = true;
+        }
+      }
+      return parsed;
     } catch {
       return {};
     }
@@ -607,7 +646,7 @@
       { host: "world.openbeautyfacts.org", name: "Open Beauty Facts" },
       { host: "world.openproductsfacts.org", name: "Open Products Facts" }
     ];
-    const fields = "code,product_name,product_name_de,generic_name_de,brands,image_front_url,image_front_small_url,image_url,selected_images";
+    const fields = "code,product_name,product_name_de,generic_name_de,brands,image_front_url,image_front_small_url,image_url,selected_images,categories_tags,pnns_groups_1,pnns_groups_2";
     let sawNetworkError = false;
 
     for (const src of sources) {
@@ -624,7 +663,8 @@
           const name = pickBestOFFName(data.product);
           const imageUrl = pickBestOFFImage(data.product);
           if (name || imageUrl) {
-            return { outcome: "found", name, imageUrl, source: src.name };
+            const isFood = src.name === "Open Food Facts";
+            return { outcome: "found", name, imageUrl, source: src.name, foodProduct: isFood ? data.product : null };
           }
         }
       } catch {
@@ -920,6 +960,10 @@
     if (fetchedEuros != null && !learned.priceIsCustom) {
       learned.price = fetchedEuros;
       learned.priceFromOpenPrices = true;
+      learned.priceIsEstimate = false;
+    } else if (!learned.priceIsCustom && !learned.priceFromOpenPrices && info.outcome === "found" && info.foodProduct) {
+      learned.price = categoryFallbackPrice(ean, info.foodProduct);
+      learned.priceIsEstimate = true;
     }
     learned.lookupVersion = LOOKUP_VERSION;
 

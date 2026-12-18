@@ -1,4 +1,4 @@
-const CACHE_NAME = "kaufladen-kasse-v3";
+const CACHE_NAME = "kaufladen-kasse-v4";
 const CORE_ASSETS = [
   "./",
   "./index.html",
