@@ -329,9 +329,6 @@ html, body {
   transform: scale(0.93);
 }
 
-.btn-clear {
-  background: linear-gradient(135deg, var(--toy-yellow), var(--toy-orange));
-}
 
 .btn-camera {
   background: linear-gradient(135deg, #6cb6ff, #3b82f6);
@@ -910,8 +907,8 @@ html, body {
   }
 
   .icon-btn {
-    width: 58px;
-    font-size: 26px;
+    width: 66px;
+    font-size: 28px;
     border-radius: 16px;
   }
 }

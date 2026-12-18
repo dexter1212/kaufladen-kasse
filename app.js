@@ -415,7 +415,6 @@
   const elSpeakArrowOverlay = document.getElementById("speak-arrow-overlay");
 
   const elBtnPay = document.getElementById("btn-pay");
-  const elBtnClear = document.getElementById("btn-clear");
   const elBtnCamera = document.getElementById("btn-camera");
   const elBtnPA = document.getElementById("btn-pa");
 
@@ -1622,7 +1621,6 @@
   // MARK: - Button-Events
 
   elBtnPay.addEventListener("click", () => clearCart(true));
-  elBtnClear.addEventListener("click", () => clearCart(false));
   elBtnBack.addEventListener("click", closeCategory);
   elBtnCamera.addEventListener("click", openCameraModal);
   elBtnCameraClose.addEventListener("click", closeCameraModal);
