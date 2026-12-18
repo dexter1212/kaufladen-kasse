@@ -1426,7 +1426,14 @@
     }
   }
 
+  let cameraClosing = false;
+  let cameraCloseTimer = null;
+
   function closeCameraModal() {
+    clearTimeout(cameraCloseTimer);
+    cameraCloseTimer = null;
+    cameraClosing = false;
+    elCameraFlash.classList.add("hidden");
     state.cameraOpen = false;
     elCameraModal.classList.add("hidden");
     if (cameraRaf) {
@@ -1462,6 +1469,7 @@
   }
 
   function onCameraDetected(rawCode) {
+    if (!state.cameraOpen || cameraClosing) return;
     const code = String(rawCode || "").trim();
     if (!code) return;
     const now = Date.now();
@@ -1470,14 +1478,16 @@
     const isKnown = CATALOG_BY_CODE.has(code) || EAN.normalizedValidCode(code) !== null;
     if (!isKnown) return;
 
+    cameraClosing = true;
     lastCameraCode = code;
     lastCameraScanTs = now;
     elCameraFlash.classList.remove("hidden");
-    setTimeout(() => elCameraFlash.classList.add("hidden"), 220);
 
     handleScan(code);
-    const p = CATALOG_BY_CODE.get(code) || (state.learned[code] ? productFromLearned(state.learned[code]) : null);
-    setCameraStatus(p ? (p.emoji + " " + p.name + " · " + formatMoney(p.price)) : ("✓ " + code), 1200);
+    cameraCloseTimer = setTimeout(() => {
+      elCameraFlash.classList.add("hidden");
+      closeCameraModal();
+    }, 350);
   }
 
   function startBarcodeDetection() {
