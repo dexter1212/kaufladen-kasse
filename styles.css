@@ -352,9 +352,6 @@ html, body {
   50% { transform: scale(1.06); }
 }
 
-.btn-sound {
-  background: #ffffff;
-}
 
 /* 6 Kategorien: immer 2 Spalten x 3 Reihen Quer-Kacheln */
 .categories-grid {
@@ -913,8 +910,8 @@ html, body {
   }
 
   .icon-btn {
-    width: 50px;
-    font-size: 24px;
+    width: 58px;
+    font-size: 26px;
     border-radius: 16px;
   }
 }

@@ -418,8 +418,6 @@
   const elBtnClear = document.getElementById("btn-clear");
   const elBtnCamera = document.getElementById("btn-camera");
   const elBtnPA = document.getElementById("btn-pa");
-  const elBtnSound = document.getElementById("btn-sound");
-  const elSoundIcon = document.getElementById("sound-icon");
 
   const elCameraModal = document.getElementById("camera-modal");
   const elCameraVideo = document.getElementById("camera-video");
@@ -1630,11 +1628,6 @@
   elBtnCameraClose.addEventListener("click", closeCameraModal);
   elBtnPA.addEventListener("click", togglePA);
 
-  elBtnSound.addEventListener("click", () => {
-    state.soundOn = !state.soundOn;
-    elSoundIcon.textContent = state.soundOn ? "🔊" : "🔇";
-    if (state.soundOn) playBeep();
-  });
 
   elBtnParentClose.addEventListener("click", closeParentModal);
   elBtnResetCache.addEventListener("click", resetLearnedCache);
