@@ -1544,86 +1544,178 @@
 
   let paStream = null;
   let paNodes = [];
+  let paGain = null;
+  let announceHolding = false;
+  let paStarting = false;
 
-  async function togglePA() {
-    if (state.paActive) {
-      stopPA();
-      return;
-    }
+  // Supermarkt-Gong: Zweiklang mit warmen Obertönen, direkt auf destination (nicht über das Mic-Gain).
+  function playGong(ctx, freqs) {
+    const t0 = ctx.currentTime + 0.03;
+    const master = ctx.createGain();
+    master.gain.value = 0.9;
+    master.connect(ctx.destination);
+    const partials = [[1, 0.55, 1.6], [2, 0.22, 0.9], [3, 0.10, 0.6], [4.2, 0.05, 0.4]];
+    freqs.forEach((f, i) => {
+      const start = t0 + i * 0.45;
+      for (const [mult, amp, decay] of partials) {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(f * mult, start);
+        g.gain.setValueAtTime(0.0001, start);
+        g.gain.exponentialRampToValueAtTime(amp, start + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.0001, start + decay);
+        osc.connect(g);
+        g.connect(master);
+        osc.start(start);
+        osc.stop(start + decay + 0.05);
+      }
+    });
+    return 0.45 * (freqs.length - 1);
+  }
 
+  // Frontkamera / oberes Mikrofon sitzt an der kurzen Oberkante des Geräts.
+  function screenAngle() {
+    const so = window.screen && window.screen.orientation;
+    if (so && typeof so.angle === "number") return ((so.angle % 360) + 360) % 360;
+    if (typeof window.orientation === "number") return ((window.orientation % 360) + 360) % 360;
+    return 0;
+  }
+
+  const ARROW_FOR_ANGLE = { 0: "⬆️", 90: "⬅️", 180: "⬇️", 270: "➡️" };
+  function updateSpeakArrow() {
+    let angle = Math.round(screenAngle() / 90) * 90 % 360;
+    elSpeakArrowOverlay.classList.remove("orient-0", "orient-90", "orient-180", "orient-270");
+    elSpeakArrowOverlay.classList.add("orient-" + angle);
+    const arrow = elSpeakArrowOverlay.querySelector(".speak-arrow-circle");
+    if (arrow) arrow.textContent = ARROW_FOR_ANGLE[angle];
+  }
+  window.addEventListener("orientationchange", () => setTimeout(updateSpeakArrow, 50));
+  window.addEventListener("resize", updateSpeakArrow);
+  if (window.screen && window.screen.orientation && window.screen.orientation.addEventListener) {
+    window.screen.orientation.addEventListener("change", updateSpeakArrow);
+  }
+  updateSpeakArrow();
+
+  function releaseStream(stream) {
+    if (stream) for (const track of stream.getTracks()) track.stop();
+  }
+
+  async function startPA() {
+    if (state.paActive || paStarting) return;
     const ctx = getAudioContext();
     if (!ctx || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
       showFeedback("🎤 ❌", 900);
       return;
     }
-
+    paStarting = true;
+    let stream = null;
     try {
-      paStream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true
-        },
+      stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
         video: false
       });
-
-      const src = ctx.createMediaStreamSource(paStream);
-      // Leichter Supermarkt-Durchsage-Klang (Hochpass + Präsenz + Kompressor)
-      const hp = ctx.createBiquadFilter();
-      hp.type = "highpass";
-      hp.frequency.value = 300;
-
-      const peak = ctx.createBiquadFilter();
-      peak.type = "peaking";
-      peak.frequency.value = 1800;
-      peak.Q.value = 1.2;
-      peak.gain.value = 5;
-
-      const lp = ctx.createBiquadFilter();
-      lp.type = "lowpass";
-      lp.frequency.value = 4200;
-
-      const comp = ctx.createDynamicsCompressor();
-      comp.threshold.value = -24;
-      comp.ratio.value = 6;
-
-      const gain = ctx.createGain();
-      gain.gain.value = 1.15;
-
-      src.connect(hp);
-      hp.connect(peak);
-      peak.connect(lp);
-      lp.connect(comp);
-      comp.connect(gain);
-      gain.connect(ctx.destination);
-
-      paNodes = [src, hp, peak, lp, comp, gain];
-      state.paActive = true;
-      elBtnPA.classList.add("active");
-      elSpeakArrowOverlay.classList.remove("hidden");
     } catch {
-      stopPA();
+      paStarting = false;
       showFeedback("🎤 ❌", 950);
+      return;
     }
+    paStarting = false;
+    // Finger schon losgelassen (z. B. während des Berechtigungsdialogs): sofort sauber abbrechen.
+    if (!announceHolding) {
+      releaseStream(stream);
+      return;
+    }
+    if (ctx.state !== "running") {
+      try { await ctx.resume(); } catch {}
+    }
+
+    paStream = stream;
+    const src = ctx.createMediaStreamSource(stream);
+    // Leichter Supermarkt-Durchsage-Klang (Hochpass + Präsenz + Kompressor)
+    const hp = ctx.createBiquadFilter();
+    hp.type = "highpass";
+    hp.frequency.value = 300;
+    const peak = ctx.createBiquadFilter();
+    peak.type = "peaking";
+    peak.frequency.value = 1800;
+    peak.Q.value = 1.2;
+    peak.gain.value = 5;
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.value = 4200;
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -24;
+    comp.ratio.value = 6;
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    src.connect(hp);
+    hp.connect(peak);
+    peak.connect(lp);
+    lp.connect(comp);
+    comp.connect(gain);
+    gain.connect(ctx.destination);
+    paNodes = [src, hp, peak, lp, comp, gain];
+    paGain = gain;
+
+    state.paActive = true;
+    elBtnPA.classList.add("active");
+    updateSpeakArrow();
+    elSpeakArrowOverlay.classList.remove("hidden");
+
+    // Start-Gong (E5 → C5), Mikrofon erst danach einblenden.
+    const lastNote = playGong(ctx, [659.25, 523.25]);
+    const micAt = ctx.currentTime + lastNote + 0.5;
+    gain.gain.setValueAtTime(0, micAt);
+    gain.gain.linearRampToValueAtTime(1.15, micAt + 0.15);
   }
 
-  function stopPA() {
+  function stopPA(withGong = true) {
+    const wasActive = state.paActive;
     state.paActive = false;
     elBtnPA.classList.remove("active");
     elSpeakArrowOverlay.classList.add("hidden");
+    const ctx = audioCtx;
+    if (paGain && ctx) {
+      try {
+        paGain.gain.cancelScheduledValues(ctx.currentTime);
+        paGain.gain.setValueAtTime(0, ctx.currentTime);
+      } catch {}
+    }
+    releaseStream(paStream);
+    paStream = null;
     for (const node of paNodes) {
       try { node.disconnect(); } catch {}
     }
     paNodes = [];
-    if (paStream) {
-      for (const track of paStream.getTracks()) track.stop();
-      paStream = null;
-    }
+    paGain = null;
+    // End-Gong (C5 → G4) über den weiterlaufenden AudioContext ausklingen lassen.
+    if (wasActive && withGong && ctx) playGong(ctx, [523.25, 392.0]);
   }
+
+  // Durchsage: Button gedrückt halten
+  function paPress(e) {
+    e.preventDefault();
+    try { elBtnPA.setPointerCapture(e.pointerId); } catch {}
+    announceHolding = true;
+    startPA();
+  }
+  function paRelease() {
+    if (!announceHolding) return;
+    announceHolding = false;
+    stopPA(true);
+  }
+  elBtnPA.addEventListener("pointerdown", paPress);
+  elBtnPA.addEventListener("pointerup", paRelease);
+  elBtnPA.addEventListener("pointercancel", paRelease);
+  elBtnPA.addEventListener("lostpointercapture", paRelease);
+  elBtnPA.addEventListener("contextmenu", (e) => e.preventDefault());
+  window.addEventListener("blur", paRelease);
 
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
-      stopPA();
+      announceHolding = false;
+      stopPA(false);
       if (state.cameraOpen) closeCameraModal();
     }
   });
@@ -1634,7 +1726,6 @@
   elBtnBack.addEventListener("click", closeCategory);
   elBtnCamera.addEventListener("click", openCameraModal);
   elBtnCameraClose.addEventListener("click", closeCameraModal);
-  elBtnPA.addEventListener("click", togglePA);
 
 
   elBtnParentClose.addEventListener("click", closeParentModal);

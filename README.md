@@ -15,7 +15,7 @@ Die App ist eine **offline-fähige Web-App (PWA)** ohne Frameworks oder Build-Sc
   - Bücher über die *Deutsche Nationalbibliothek (DNB)*, *AbeBooks* und *Hugendubel*,
   - Brettspiele und Non-Food über *Hugendubel*.
 - **Einkaufsliste** mit Produktbild, Menge, Einzel- und Zeilensumme, **Wischen zum Löschen**, und großem **Bezahlen**-Knopf.
-- **Live-Supermarkt-Durchsage** (📢) mit Gong, Mikrofon-Pfeil und Supermarkt-Klang.
+- **Live-Supermarkt-Durchsage** (📢 gedrückt halten) mit Gong am Anfang und Ende, Pfeil zur Frontkamera und Supermarkt-Klang.
 - **Eltern-Ansicht** (2 Sekunden auf die Code-Anzeige unten links drücken): gespeicherte Produkte ansehen, Namen/Preise dauerhaft anpassen oder Cache leeren.
 
 ## Projektaufbau

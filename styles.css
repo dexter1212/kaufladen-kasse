@@ -583,22 +583,58 @@ html, body {
   to { transform: scale(1); opacity: 1; }
 }
 
-/* Sprech-Pfeil Richtung oberer Rand */
+/* Sprech-Pfeil zeigt zur Frontkamera / zum oberen Mikrofon (Klasse orient-* setzt app.js) */
 .speak-arrow-overlay {
   position: fixed;
-  top: calc(env(safe-area-inset-top, 0px) + 18px);
-  left: 50%;
-  transform: translateX(-50%);
   pointer-events: none;
   z-index: 50;
 }
 
+.speak-arrow-overlay.orient-0 {
+  top: calc(env(safe-area-inset-top, 0px) + 18px);
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.speak-arrow-overlay.orient-180 {
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 18px);
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.speak-arrow-overlay.orient-90 {
+  left: calc(env(safe-area-inset-left, 0px) + 18px);
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.speak-arrow-overlay.orient-270 {
+  right: calc(env(safe-area-inset-right, 0px) + 18px);
+  top: 50%;
+  transform: translateY(-50%);
+}
+
 .speak-arrow-box {
   display: flex;
-  flex-direction: column;
   align-items: center;
   gap: 8px;
+  flex-direction: column;
   animation: bounce-up 0.7s ease-in-out infinite;
+}
+
+.orient-180 .speak-arrow-box {
+  flex-direction: column-reverse;
+  animation-name: bounce-down;
+}
+
+.orient-90 .speak-arrow-box {
+  flex-direction: row;
+  animation-name: bounce-left;
+}
+
+.orient-270 .speak-arrow-box {
+  flex-direction: row-reverse;
+  animation-name: bounce-right;
 }
 
 .speak-arrow-circle,
@@ -618,6 +654,29 @@ html, body {
 @keyframes bounce-up {
   0%, 100% { transform: translateY(0) scale(1); }
   50% { transform: translateY(-12px) scale(1.06); }
+}
+
+@keyframes bounce-down {
+  0%, 100% { transform: translateY(0) scale(1); }
+  50% { transform: translateY(12px) scale(1.06); }
+}
+
+@keyframes bounce-left {
+  0%, 100% { transform: translateX(0) scale(1); }
+  50% { transform: translateX(-12px) scale(1.06); }
+}
+
+@keyframes bounce-right {
+  0%, 100% { transform: translateX(0) scale(1); }
+  50% { transform: translateX(12px) scale(1.06); }
+}
+
+/* Durchsage: gedrückt halten ohne Kontextmenü, Zoom oder Markieren */
+.btn-pa {
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 
 /* Modals */
