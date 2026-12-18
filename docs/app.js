@@ -229,6 +229,8 @@
 
   const STORAGE_KEY = "kaufladen_learned_v1";
   const RETRY_PAUSE_MS = 20000;
+  // Wird erhöht, wenn neue Quellen dazukommen: ältere Cache-Einträge werden dann einmal neu nachgeschlagen.
+  const LOOKUP_VERSION = 2;
 
   function loadCache() {
     try {
@@ -264,10 +266,41 @@
     return audioCtx;
   }
 
+  // iOS startet AudioContext "suspended" und gibt ihn nur innerhalb einer Benutzer-Geste frei.
+  // Deshalb bei jeder frühen Geste synchron resume() + ein kurzer stummer Puffer.
+  let silentBuffer = null;
+  function unlockAudio() {
+    const ctx = getAudioContext();
+    if (!ctx) return;
+    try {
+      if (ctx.state !== "running") ctx.resume().catch(() => {});
+      if (!silentBuffer) silentBuffer = ctx.createBuffer(1, 1, 22050);
+      const src = ctx.createBufferSource();
+      src.buffer = silentBuffer;
+      src.connect(ctx.destination);
+      src.start(0);
+    } catch {
+      // ignorieren
+    }
+  }
+
+  for (const ev of ["touchstart", "touchend", "pointerdown", "mousedown", "click", "keydown"]) {
+    window.addEventListener(ev, unlockAudio, { capture: true, passive: true });
+  }
+
   function playTone(freq, startOffset, duration, type = "sine", gainVal = 0.16) {
     if (!state.soundOn) return;
     const ctx = getAudioContext();
     if (!ctx) return;
+    if (ctx.state !== "running") {
+      // Noch gesperrt: erst freigeben, dann den Ton planen (sonst geht der erste Piepston verloren).
+      ctx.resume().then(() => scheduleTone(ctx, freq, startOffset, duration, type, gainVal)).catch(() => {});
+      return;
+    }
+    scheduleTone(ctx, freq, startOffset, duration, type, gainVal);
+  }
+
+  function scheduleTone(ctx, freq, startOffset, duration, type, gainVal) {
     const now = ctx.currentTime + startOffset;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -478,6 +511,14 @@
       if (EAN.isISBN(ean) && !learned.imageUrl && age > RETRY_PAUSE_MS) {
         refresh = true;
       }
+      // Vor dem Update mit neuen Quellen (DNB-Titel/Preis, Hugendubel) gespeichert: einmal neu nachschlagen.
+      if ((learned.lookupVersion || 1) < LOOKUP_VERSION && age > RETRY_PAUSE_MS) {
+        refresh = true;
+      }
+      // Leerer Ersatz-Eintrag ohne Bild und ohne echten Preis: erneut versuchen (Eltern-Preise bleiben erhalten).
+      if (!learned.priceIsCustom && !learned.imageUrl && !learned.priceFromOpenPrices && age > RETRY_PAUSE_MS) {
+        refresh = true;
+      }
       if (refresh) startLookup(ean, false);
       return;
     }
@@ -521,10 +562,20 @@
         resolve(ok);
       };
       const timer = setTimeout(() => finish(false), timeoutMs);
-      img.onload = () => finish(img.naturalWidth > 1 && img.naturalHeight > 1);
+      img.onload = () => finish(img.naturalWidth >= 20 && img.naturalHeight >= 20);
       img.onerror = () => finish(false);
+      img.referrerPolicy = "no-referrer";
       img.src = url;
     });
+  }
+
+  async function firstLoadableImage(urls) {
+    const list = urls.filter(Boolean);
+    const results = await Promise.all(list.map((u) => checkImageLoads(u, 6000)));
+    for (let i = 0; i < list.length; i++) {
+      if (results[i]) return list[i];
+    }
+    return null;
   }
 
   function pickBestOFFName(p) {
@@ -609,23 +660,152 @@
     }
   }
 
-  async function fetchProductInfo(ean) {
-    if (EAN.isISBN(ean)) {
-      const dnbCoverUrl = "https://portal.dnb.de/opac/mvb/cover?isbn=" + ean;
-      const coverOk = await checkImageLoads(dnbCoverUrl, 6000);
-      if (coverOk) {
-        return { outcome: "found", name: "Buch", imageUrl: dnbCoverUrl, source: "DNB" };
-      }
-      const off = await fetchOpenFacts(ean);
-      if (off.outcome === "found") return off;
+  function bookCoverCandidates(isbn) {
+    return [
+      // DNB-Cover: liefert Browsern inzwischen oft eine Bot-Prüfseite statt des Bildes.
+      "https://portal.dnb.de/opac/mvb/cover?isbn=" + isbn,
+      // Open Library: 404, wenn kein Cover vorhanden ist.
+      "https://covers.openlibrary.org/b/isbn/" + isbn + "-L.jpg?default=false"
+    ];
+  }
+
+  async function fetchBookInfo(isbn) {
+    const [meta, cover] = await Promise.all([
+      fetchDNBMetadata(isbn),
+      firstLoadableImage(bookCoverCandidates(isbn))
+    ]);
+    if (cover || meta.title || meta.euros != null) {
       return {
-        outcome: navigator.onLine ? "notFound" : "networkError",
-        name: "Buch",
-        imageUrl: null,
-        source: null
+        outcome: "found",
+        name: meta.title || "Buch",
+        imageUrl: cover,
+        source: "DNB",
+        priceEuros: meta.euros,
+        metaFailed: meta.networkError,
+        imageFailed: !cover && navigator.onLine === false
       };
     }
-    return fetchOpenFacts(ean);
+    const off = await fetchOpenFacts(isbn);
+    if (off.outcome === "found") return off;
+    const netErr = meta.networkError || off.outcome === "networkError" || navigator.onLine === false;
+    return { outcome: netErr ? "networkError" : "notFound", name: "Buch", imageUrl: null, source: null };
+  }
+
+  /// Buchtitel (MARC 245$a) und deutscher Preis (MARC 020$c) aus der DNB-SRU-Schnittstelle.
+  /// services.dnb.de sendet Access-Control-Allow-Origin: * und ist daher aus dem Browser abrufbar.
+  async function fetchDNBMetadata(isbn) {
+    const url = "https://services.dnb.de/sru/dnb?version=1.1&operation=searchRetrieve&query=num%3D" + isbn
+      + "&recordSchema=MARC21-xml&maximumRecords=1";
+    try {
+      const res = await fetchWithTimeout(url, 6000);
+      if (!res.ok) return { title: null, euros: null, networkError: res.status >= 500 };
+      const xml = new DOMParser().parseFromString(await res.text(), "application/xml");
+      if (xml.querySelector("parsererror")) return { title: null, euros: null, networkError: false };
+      let title = null;
+      const priceStrings = [];
+      for (const df of xml.getElementsByTagName("*")) {
+        const tag = df.getAttribute && df.getAttribute("tag");
+        if (!tag || !/datafield$/.test(df.localName || df.nodeName)) continue;
+        for (const sf of df.children) {
+          const code = sf.getAttribute("code");
+          const text = (sf.textContent || "").trim();
+          if (tag === "245" && code === "a" && !title && text) {
+            title = text.replace(/\s*[/:=]\s*$/, "").trim() || null;
+          }
+          if (tag === "020" && code === "c" && text) priceStrings.push(text);
+        }
+      }
+      return { title, euros: parseDNBPrice(priceStrings), networkError: false };
+    } catch {
+      return { title: null, euros: null, networkError: true };
+    }
+  }
+
+  function parseDNBPrice(strings) {
+    const patterns = [/EUR\s*([0-9]+(?:[.,][0-9]{1,2})?)\s*\(DE\)/i, /EUR\s*([0-9]+(?:[.,][0-9]{1,2})?)/i];
+    for (const re of patterns) {
+      for (const text of strings) {
+        const m = re.exec(text);
+        if (!m) continue;
+        const value = parseFloat(m[1].replace(",", "."));
+        if (value >= 0.2 && value <= 200) return Math.min(Math.max(Math.round(value), 1), 99);
+      }
+    }
+    return null;
+  }
+
+  // MARK: - Hugendubel (Brettspiele / Non-Food), CORS-freigegeben (Access-Control-Allow-Origin: *)
+
+  function decodeEntities(text) {
+    const t = document.createElement("textarea");
+    t.innerHTML = text;
+    return t.value;
+  }
+
+  function wholeEurosFromText(text) {
+    if (!text) return null;
+    const m = /(\d+(?:\.\d{3})*(?:,\d{1,2})?|\d+(?:\.\d{1,2})?)/.exec(text);
+    if (!m) return null;
+    let n = m[1];
+    if (n.includes(",")) n = n.replace(/\./g, "").replace(",", ".");
+    const v = parseFloat(n);
+    if (!(v > 0 && v <= 200)) return null;
+    return Math.min(Math.max(Math.round(v), 1), 99);
+  }
+
+  async function fetchHugendubel(ean) {
+    let html;
+    try {
+      const res = await fetchWithTimeout("https://www.hugendubel.de/de/search?q=" + ean, 6000);
+      if (res.status === 404) return { outcome: "notFound" };
+      if (!res.ok) return { outcome: "networkError" };
+      html = await res.text();
+    } catch {
+      return { outcome: "networkError" };
+    }
+    const marker = 'class="search-item article-item"';
+    const starts = [];
+    let idx = html.indexOf(marker);
+    while (idx !== -1) {
+      starts.push(idx);
+      idx = html.indexOf(marker, idx + marker.length);
+    }
+    if (!starts.length) return { outcome: "notFound" };
+    const item = html.slice(starts[0], starts.length > 1 ? starts[1] : html.length);
+    const hitsM = /(\d+)<!-- --> Treffer/.exec(html);
+    const hits = hitsM ? parseInt(hitsM[1], 10) : null;
+    const single = starts.length === 1 && (hits === null || hits === 1);
+    // Nur übernehmen, wenn es genau einen Treffer gibt oder die EAN im Treffer steht.
+    if (!single && !item.includes(ean)) return { outcome: "notFound" };
+
+    const titleM = /<div class="title">([\s\S]*?)<\/div>/.exec(item);
+    const name = titleM ? decodeEntities(titleM[1]).replace(/\s+/g, " ").trim() || null : null;
+    const priceM = /<span class="price price-reduced">([\s\S]*?)</.exec(item)
+      || /<span class="price price-default">([\s\S]*?)</.exec(item);
+    const price = wholeEurosFromText(priceM ? priceM[1] : null);
+    let imageUrl = null;
+    const imgM = /url=(https%3A%2F%2Fmedia[^"&\s]+)/.exec(item);
+    if (imgM) {
+      try {
+        const decoded = decodeURIComponent(imgM[1]);
+        if (decoded.startsWith("https://")) imageUrl = decoded;
+      } catch {}
+    }
+    if (!name && price == null && !imageUrl) return { outcome: "notFound" };
+    return { outcome: "found", name, imageUrl, source: "Hugendubel", priceEuros: price };
+  }
+
+  async function fetchProductInfo(ean) {
+    if (EAN.isISBN(ean)) return fetchBookInfo(ean);
+    const off = await fetchOpenFacts(ean);
+    if (off.outcome === "found") return off;
+    // Brettspiele / Non-Food: Hugendubel (wie in der Swift-App; Alternate erlaubt kein CORS).
+    const hug = await fetchHugendubel(ean);
+    if (hug.outcome === "found") return hug;
+    if (off.outcome === "networkError" || hug.outcome === "networkError") {
+      return { outcome: "networkError", name: null, imageUrl: null, source: null };
+    }
+    return off;
   }
 
   async function startLookup(ean, showLoading) {
@@ -643,10 +823,10 @@
 
     const generation = state.cacheGeneration;
     try {
-      const [info, price] = await Promise.all([
-        fetchProductInfo(ean),
-        fetchOpenPrices(ean)
-      ]);
+      // Open Prices läuft parallel, wird aber nicht gebraucht, wenn DNB oder Hugendubel einen Preis liefern.
+      const pricePromise = fetchOpenPrices(ean);
+      const info = await fetchProductInfo(ean);
+      const price = info.priceEuros != null ? { euros: null, networkError: false } : await pricePromise;
       if (generation !== state.cacheGeneration) return;
       finishLookup(ean, info, price);
     } finally {
@@ -672,13 +852,17 @@
       }
     }
 
-    if (price.euros != null && !learned.priceIsCustom) {
-      learned.price = price.euros;
+    const fetchedEuros = info.priceEuros != null ? info.priceEuros : price.euros;
+    if (fetchedEuros != null && !learned.priceIsCustom) {
+      learned.price = fetchedEuros;
       learned.priceFromOpenPrices = true;
     }
+    learned.lookupVersion = LOOKUP_VERSION;
 
-    const infoIncomplete = info.outcome === "networkError";
-    const priceIncomplete = price.euros == null && price.networkError && !learned.priceFromOpenPrices;
+    const infoIncomplete = info.outcome === "networkError"
+      || (info.outcome === "found" && info.metaFailed && !learned.priceFromOpenPrices)
+      || (info.outcome === "found" && info.imageFailed && !learned.imageUrl);
+    const priceIncomplete = fetchedEuros == null && price.networkError && !learned.priceFromOpenPrices;
     learned.needsRefresh = infoIncomplete || priceIncomplete;
     learned.updatedAt = Date.now();
 
@@ -727,6 +911,8 @@
       art.className = "row-art";
       if (p.imageUrl) {
         const img = document.createElement("img");
+        img.referrerPolicy = "no-referrer";
+        img.decoding = "async";
         img.src = p.imageUrl;
         img.alt = p.name;
         img.onerror = () => {
@@ -997,7 +1183,7 @@
     else parts.push("offline");
 
     if (item.priceIsCustom) parts.push("Preis selbst eingestellt");
-    else if (item.priceFromOpenPrices) parts.push(item.source === "DNB" ? "Preis: DNB" : "Preis: Open Prices");
+    else if (item.priceFromOpenPrices) parts.push((item.source === "DNB" || item.source === "Hugendubel") ? "Preis: " + item.source : "Preis: Open Prices");
     else parts.push("Preis: Ersatzwert");
 
     if (!item.imageUrl) parts.push("kein Bild");
@@ -1024,6 +1210,7 @@
       thumb.className = "parent-thumb";
       if (item.imageUrl) {
         const img = document.createElement("img");
+        img.referrerPolicy = "no-referrer";
         img.src = item.imageUrl;
         img.alt = item.name;
         img.onerror = () => { thumb.textContent = "📦"; };

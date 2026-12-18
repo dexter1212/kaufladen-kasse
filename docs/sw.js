@@ -1,4 +1,4 @@
-const CACHE_NAME = "kaufladen-kasse-v1";
+const CACHE_NAME = "kaufladen-kasse-v2";
 const CORE_ASSETS = [
   "./",
   "./index.html",
@@ -51,21 +51,6 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Externe Produktbilder (Open Facts / DNB): bei Erfolg cachen, offline aus Cache liefern
-  if (req.destination === "image") {
-    event.respondWith(
-      caches.match(req).then((cached) => {
-        if (cached) return cached;
-        return fetch(req)
-          .then((res) => {
-            if (res && (res.ok || res.type === "opaque")) {
-              const copy = res.clone();
-              caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
-            }
-            return res;
-          })
-          .catch(() => cached);
-      })
-    );
-  }
+  // Fremde Server (Produktbilder, APIs): NICHT abfangen, der Browser lädt sie ganz normal.
+  // (Ein fetch() im Service Worker würde bei Bildern ohne CORS-Freigabe fehlschlagen.)
 });
